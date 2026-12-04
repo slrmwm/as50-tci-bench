@@ -36,7 +36,7 @@
 | `status.html` | 상태 화면 |
 | `sim_as50.py` | 시뮬레이션 펌프 (하드웨어 없이 시험할 때) |
 | `test_tci_engine.py` + `fixtures/` | stanpumpR가 직접 낸 결과와 비교하는 검증 테스트 (FauxTCI 픽스처, MIT, © Steven L. Shafer) |
-| `test_idle_alarm.py` | 대기 알람(PUMP IS IDLE)과 STOP 뒤 RUNNING 지연 처리를 가상 펌프로 확인 (약 2분, 마지막 줄 ALL IDLE CHECKS OK) |
+| `test_idle_alarm.py` | 대기 알람(PUMP IS IDLE), STOP 뒤 RUNNING 지연, fail-safe 무응답, 속도 변경 때 흐름 끊김에 대한 TVI 맞추기를 가상 펌프로 확인 (몇 분, 마지막 줄 ALL IDLE CHECKS OK) |
 | `run_bench.command` | 실기 물 시험 실행기: Finder에서 더블클릭하면 Terminal 창(펌프 통신)과 상태 화면이 함께 뜸 |
 | `install_launcher.command` | 위 실행기를 누르는 버튼 앱 `~/Applications/AS50 TCI 실행.app`을 만듦(Dock에 끌어다 두면 한 번 클릭으로 실행). 이미 실행 중이면 창만 앞으로 가져옴. 폴더를 옮기면 다시 실행 |
 | `logs/serial_<시각>.log` | 실기에서 펌프와 주고받은 모든 메시지(시각, TX/RX/TIMEOUT). fail-safe 직전 통신을 확인할 때 봄. `--no-trace`로 끔 |
@@ -110,6 +110,8 @@ cd as50_tci/tci                          # 압축을 푼 위치
 - Cp 칸 아래 **단계 / 다음 계산** 줄을 크게 보여 줍니다.
 - 그래프 위로 마우스(트랙패드·손가락)를 밀면 그 시점의 Target·Cp·Ce(지금 이후는 "지금 멈출 때" 예측)와 속도가 그래프 위에 뜹니다.
 - 농도 그래프의 주황 일점쇄선은 설정한 Ce_awake 값입니다(오른쪽 끝에 값 표시). Ctrl+W나 F2로 바꾸면 바로 따라 움직이고, 점선 Ce 예측이 이 선과 만나는 시점이 Wake up 시간입니다.
+- **그래프 시간 창:** 농도 그래프 오른쪽 위 버튼으로 15분·30분(기본)·60분·전체를 고릅니다. 고른 값은 브라우저에 저장되고 모든 펌프에 같이 적용됩니다. ◀▶(반 창씩), 트랙패드 가로 스와이프, Shift+휠로 지난 기록을 봅니다. 지난 기록을 보는 동안에는 노란 **「지난 기록 보는 중 · 지금으로」** 버튼이 켜지고, 누르면 실시간으로 돌아옵니다. 오른쪽 수치 패널은 언제나 지금 값입니다.
+- **BIS 기록:** F11 창 맨 위 BIS 칸에 커서가 가 있으므로 F11 → 숫자 → Enter로 바로 남깁니다(0–100, 모니터 값을 손으로 입력). BIS만 넣어도 되고 이벤트·징후·약물과 같이 넣어도 됩니다. 기록 순간의 모델 Cp·Ce·Target이 같이 저장되고, 그래프 세로선에 "LOC · BIS 45"처럼 표시됩니다. F12 이벤트 표에 BIS·Ce 열이 있고, F12 오른쪽 위 **기록지 CSV**(`/api/events.csv?pump=N`)로 내려받습니다.
 
 | 키 | 동작 |
 |---|---|
@@ -124,8 +126,8 @@ cd as50_tci/tci                          # 압축을 푼 위치
 | Ctrl+B | 볼루스(mg 또는 mcg): 펌프 최대 속도로 필요한 부피만큼. 끝나면 TCI가 이어서 계산 |
 | Ctrl+M | Cp_max: 효과처 TCI에서 다음 주기 끝 Cp가 이 값을 넘지 않게 속도를 낮춤(낮추기만 함). 빈칸이면 해제 |
 | Ctrl+W | Ce_awake: 지금 멈추면 Ce가 이 값까지 내려가는 시간을 Wake up에 표시 |
-| F11 | 이벤트 기록(Preoxygenation, LOC, Intubation 등, 징후, 약물·용량, 메모). 그래프에 세로선으로 표시, JSONL에 기록 |
-| F12 | 기록 보기: 이벤트 표, 로그, 요약, 펌프별 CSV 내려받기 |
+| F11 | 이벤트 기록(BIS 수동 입력, Preoxygenation, LOC, Intubation 등, 징후, 약물·용량, 메모). 기록 순간의 모델 Cp·Ce·Target을 같이 저장. 그래프에 세로선으로 표시, JSONL에 기록 |
+| F12 | 기록 보기: 이벤트 표(BIS·Ce 열), 로그, 요약(모델 부피 / TVI / 명령 부피), 펌프별 CSV와 기록지 CSV 내려받기 |
 
 수치 패널: Target, Ce, Cp, Pump Rate(mL/h), Inf.Rate(mg/kg/h, ng/mL 약물은 mcg/kg/min), Elapsed Time(첫 시작 뒤), Total Dose, Ce_awake, Wake up, 부피 상한까지 남은 시간(5분 아래면 노란색), Effect(PD 모델이 없어 비어 있음).
 
@@ -169,9 +171,10 @@ Mac에서 F키를 쓰려면 fn을 같이 누르거나 시스템 설정 › 키�
    - 원격 연결, MODE=1, SYRINGE=T,60, TMR=10,2 설정: 정상.
    - 운전 중 PRIRATE: 받습니다(멈추지 않고 속도가 바뀜). 볼루스도 정상.
    - **STOP 직후 RUNNING 지연:** 펌프가 STOP에 ACK를 보낸 뒤에도 STATUS의 RUNNING 비트가 2–4초 남았습니다. 3.2초에 다시 보낸 STOP은 REJECT07(이미 멈춤)이었고 TVI도 더 늘지 않아, 실제로는 멈췄고 상태 비트만 늦게 바뀐 것으로 봅니다. 처음 버전은 이것을 "pump is running but the controller did not start it" FAULT로 잘못 잡았습니다. 지금은 STOP 뒤 8초까지 RUNNING을 허용하고, 4초가 지나도 남아 있으면 STOP을 한 번 더 보내며, 8초가 지나도 남으면 FAULT를 띄웁니다. STOP 직후 다시 시작할 때는 RUNNING이 꺼질 때까지 기다린 뒤 PRIRATE/PRIST를 보냅니다. 터미널에 `pump: RUNNING cleared x.x s after STOP`이 찍히면 정상입니다. `test_idle_alarm.py`가 지연 3초·5초(FAULT 없음)와 12초(FAULT)를 확인합니다.
-   - **덜 들어감(예비):** 속도를 자주 바꾼 한 번의 시험에서 TVI가 모델 부피보다 약 7% 적었고(11.2 mL 중 0.76 mL), API가 DELIVERY_MISMATCH를 냈습니다. PRIRATE마다 1–2초 정도 흐름이 끊기는 것으로 보이지만(추정), 더 시험해야 합니다. 프로그램은 TVI를 기록에 남기므로 이후 시험에서 다시 확인합니다.
+   - **덜 들어감:** 펌프가 명령보다 적게 넣습니다. 오전 시험에서 약 7%(11.2 mL 중 0.76 mL), 12:55–13:16 시험(22분)에서 TVI 17.00 mL 대 명령 기준 모델 18.43 mL로 약 8% 적었고, API가 DELIVERY_MISMATCH(`volumeInfused 169 mg vs history 182.891 mg`)를 냈습니다. 유지 단계에서 PRIRATE 한 번마다 약 1–1.4초어치 흐름이 빠지는 것으로 추정하며(추정, 펌프가 새 속도로 바꾸는 동안 모터가 잠깐 서는 것으로 봄), 시작할 때도 약 2초 늦게 나가 시작마다 약 0.25 mL를 모델이 더 셉니다. **0.4.0부터 모델은 펌프 TVI를 따라갑니다**(아래 「안전장치 요약」의 TVI 맞추기). 명령한 속도로 계산한 부피는 CSV `cmd_ml` 열과 F12 요약에 따로 남깁니다.
+   - **M016015 재발 없음(1회):** 2초 폴링·0.2초 간격으로 바꾼 뒤 12:55–13:16 시험 22분 동안 M016015가 나지 않았습니다. 한 번의 결과이므로 더 시험해야 합니다.
    - **ERROR M016015 (fail-safe, 11:24–11:49 시험 6번 중 5번):** 시작 후 20초–3분 사이에 펌프가 ERROR M016015를 띄우고 응답을 멈췄습니다. 시작(PRIST) 뒤 10–16초나 STOP 뒤 6–20초에 생긴 경우가 많았습니다. Service Manual §6.4(p.6-9)는 M016015를 "sys task failed to wake up **또는** serial communication overrun"으로 적고, fail-safe가 나면 펌프는 통신을 멈춥니다(Programmer's p.19). 명령 속도는 모두 펌프가 알려 준 MAXRATE 438 mL/h 이하였고(알고리즘의 이상 속도가 더 커도 438로 자름), 12-03에 438 mL/h로 288초를 돌렸을 때는 오류가 없었으므로 최대 속도 초과가 원인일 가능성은 낮습니다. 통신 부담이 원인일 수 있어(추정) 폴링을 1초에서 2초로 늘리고, 메시지 사이에 0.2초 간격을 두며, 모든 송수신을 `logs/serial_*.log`에 남깁니다. 12-03에는 M013055(보조 CPU 통신 시간 초과, p.6-9)도 있었으므로 펌프 디지털 보드 문제일 가능성도 있습니다. 다시 나면 전원을 껐다 켠 직후 키를 누르기 전에 `[EVENT=2,0]`으로 fail-safe 기록 10건을 받을 수 있습니다(Programmer's p.23–24).
-   - 아직 확인할 것: 2초 폴링과 메시지 간격으로 M016015가 사라지는지, 멈춘 뒤 PRIST 재시작, 소수 속도, PRIVTBI 재설정, Ctrl-Z 자동 정지, 대기 알람이 원격 잠금만으로 무음인지와 SILENCE를 받는지.
+   - 아직 확인할 것: 2초 폴링과 메시지 간격으로 M016015가 계속 안 나는지, TVI 맞추기 뒤 DELIVERY_MISMATCH가 사라지는지, 멈춘 뒤 PRIST 재시작, 소수 속도, PRIVTBI 재설정, Ctrl-Z 자동 정지, 대기 알람이 원격 잠금만으로 무음인지와 SILENCE를 받는지.
 5. 끝내려면 `q`를 입력합니다. 프로그램은 종료할 때 펌프에 STOP을 보냅니다. 펌프가 아직 원격 모드면 10초 뒤 COMM TIMEOUT 알람이 울립니다(TMR=10,2, 정상). 울리지 않게 하려면 `q` 전에 펌프의 LOCK을 눌러 원격을 풀어 두세요. 그러면 프로그램은 REMOTE 해제로 FAULT를 띄우는데, 이것도 정상입니다.
 
 ## 대기 알람 (PUMP IS IDLE)
@@ -223,6 +226,7 @@ python3 tci_as50.py --sim --backend stanpumpr --model propofol:eleveld --target 
 - **응답 문제:** 응답이 없거나, 늦거나, 요청과 맞지 않으면 규칙 4를 따릅니다. 계산 결과로 정한 0 속도(피크 대기)일 때는 hold가 끝나도 정상으로 봅니다.
 - **펌프가 응답하지 않을 때:** 첫 무응답부터 모델은 마지막 응답 시점 이후 주입을 0으로 둡니다(fail-safe는 모터를 세움). 펌프가 다시 RUNNING으로 답하면 그동안 늘어난 TVI로 빈 구간을 채웁니다. 3번 연속 무응답이면 FAULT입니다(Programmer's p.19 권고: 최소 3회 재시도). 화면은 마지막 응답 뒤 3.5초가 지나면 바로 주입 0으로 그립니다. `test_idle_alarm.py`의 fail-safe 시나리오가 확인합니다.
 - **폴링:** 2초마다 STATUS와 TVI, 메시지 사이 0.2초 간격. TMR=10,2이므로 10초 안에 메시지가 꼭 갑니다.
+- **TVI 맞추기 (0.4.0):** TVI 값이 바뀔 때마다(최소 10초 간격) 앞 구간에 실제로 들어간 부피를 stanpumpR API의 `delivered` 이력 항목(`{"from","to","delivered","units":"mL"}`)으로 넣어 모델이 펌프 TVI를 따라가게 합니다. 구간 끝은 TVI가 바뀐 두 폴링의 가운데입니다. TVI가 줄면(주사기 교체 등) 경고를 남기고 기준점을 다시 잡습니다. 그래서 API의 DELIVERY_MISMATCH(허용 2% 또는 0.5 mL)가 더는 나지 않아야 하고, 알고리즘은 덜 들어간 만큼을 다음 속도에 반영합니다. 부피 한도는 그대로 TVI와 모델 중 큰 값입니다. `test_idle_alarm.py`가 속도 변경마다 1초씩 흐름이 끊기는 가상 펌프(`--sim-prirate-gap 1`)로 모델−TVI 차이 0.15 mL 미만을 확인합니다.
 - **STOP 확인:** STOP ACK 뒤 STATUS가 RUNNING을 8초 넘게 보이면 FAULT입니다(실기에서 정상 지연은 2–4초). 4초째에 STOP을 한 번 더 보냅니다. 위 「실기 결과」 참고.
 - **FAULT:** 원인을 확인한 뒤 `reset`(F8)을 해야 다시 시작할 수 있습니다. 해제한 뒤 목표는 0이므로 새로 정해야 합니다.
 - **화면에서 바꾸는 값의 한계:** 부피 상한은 화면에서 낮추기만 됩니다(시작 옵션 `--max-volume`이 최대). 설정·주사기 교체는 TCI가 멈춘 상태에서만 반영됩니다. Cp_max는 속도를 낮추기만 합니다. 사용자 PK 파라미터는 `--backend local`에서만 씁니다.

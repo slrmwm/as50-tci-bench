@@ -96,8 +96,9 @@ import tci_pk as P                              # noqa: E402
 from as50 import (ALARM_FLAGS, TONE_FLAGS, AS50Error, AS50Reject, AS50Timeout,  # noqa: E402
                   decode_status, fmt_rate)
 
-__version__ = "0.3.0"                          # see ../CHANGELOG.md
+__version__ = "0.4.0"                          # see ../CHANGELOG.md
 BANNER = "BENCH / WATER ONLY - NOT FOR PATIENT USE"
+EVENT_FIELDS = ("type", "sign", "drug", "amount", "unit", "text", "bis")   # F11 record (bis: typed by hand)
 
 DRUG_NAMES = {"propofol": "Propofol", "remifentanil": "Remifentanil", "sufentanil": "Sufentanil",
               "remimazolam": "Remimazolam"}
@@ -129,6 +130,13 @@ POLL_S = 2.0
 # If the pump has not answered for this long while it should be running, the model (screen, CSV,
 # volume) counts no infusion from the last answer: a pump in fail-safe has stopped its motor.
 COMM_STALE_S = POLL_S + 1.5
+# The pump's own totaliser (TVI) is the truth for what went in. In the bench run of 2026-12-04
+# 12:55 (V7.01.05) TVI fell about 8% behind the commanded rates during maintenance, when PRIRATE
+# changes every 10-20 s (roughly 1 s of lost flow per change; estimated, TVI reads 0.1 mL steps).
+# So each time TVI ticks to a new value (at most every RECONCILE_MIN_S) the commanded rate for the
+# time since the last tick is replaced by a 'delivered' history segment of the TVI difference, the
+# stanpumpR TCI API way of reporting what the pump really gave (docs/tci-api.md history events).
+RECONCILE_MIN_S = 10.0
 
 
 # --------------------------------------------------------------- AS50 rate grid
@@ -234,6 +242,34 @@ def _num(x, name, lo=None, hi=None, allow_none=False):
     if hi is not None and v > hi:
         raise ConfigError(f"{name}: {hi:g} 이하여야 합니다")
     return v
+
+
+def history_ml(history, t):
+    """mL given by time t: rate changes (mL/hr), with 'delivered' segments (mL, from-to) replacing
+    the rate wherever they apply, as the TCI engine reads a history. Concentration-free."""
+    import bisect
+    rates = sorted((E.parse_time(h["time"]), float(h["rate"])) for h in history if "rate" in h)
+    segs = sorted((E.parse_time(h["from"]), E.parse_time(h["to"]), float(h["delivered"]))
+                  for h in history if "delivered" in h)
+    ml = 0.0
+    for a, b, d in segs:
+        if b <= a:
+            ml += d if a <= t else 0.0
+        elif a < t:
+            ml += d * (min(t, b) - a) / (b - a)
+    iv = [(a, b) for a, b, _ in segs if b > a]
+    ends = [b for _, b in iv]
+    for k, (ts, r) in enumerate(rates):
+        te = min(rates[k + 1][0] if k + 1 < len(rates) else t, t)
+        if te <= ts or r == 0:
+            continue
+        cov = 0.0
+        for a, b in iv[bisect.bisect_right(ends, ts):]:
+            if a >= te:
+                break
+            cov += min(te, b) - max(ts, a)
+        ml += r * (te - ts - cov) / 3600.0
+    return ml
 
 
 def make_tracer(port):
@@ -374,6 +410,7 @@ class Controller:
         self.tvi0 = None
         self.tvi = None               # mL since the case started (pump totaliser)
         self.syringe_tvi0 = 0.0       # TVI when the present syringe was loaded
+        self._reset_reconcile()
         self.target = None            # None: idle (TCI not started in this case)
         self.paused = False
         self.bolus = None             # {"end": mono, "dose", "vol"} while a bolus runs
@@ -439,7 +476,7 @@ class Controller:
         self.csvf = open(base + ".csv", "w", newline="")
         self.csvw = csv.writer(self.csvf)
         self.csvw.writerow(["time", "elapsed_s", "target", "site", "cp", "ce", "rate_mlh", "running",
-                            "tvi_ml", "model_ml", "phase", "flags", "fault", "state", "dose", "drug"])
+                            "tvi_ml", "model_ml", "phase", "flags", "fault", "state", "dose", "drug", "cmd_ml"])
         self.jsonl = open(base + ".jsonl", "w")
         self.log_path = base
         self.jsonl.write(json.dumps({"t": local_time(self.clock.now()), "version": __version__, "pump": self.index,
@@ -479,6 +516,49 @@ class Controller:
         if last and E.parse_time(last[-1]["time"]) >= E.parse_time(ts):
             ts = E.format_time(E.parse_time(last[-1]["time"]) + 0.001)
         self.history.append({"time": ts, "rate": rate, "units": "mL/hr", "source": "as50"})
+        if self.rec_t is None and rate > 0:           # first infusion of the case: TVI counts from here
+            self.rec_t, self.rec_v = E.parse_time(ts), (self.tvi or 0.0)
+
+    # ---------------------------------------------------------- TVI reconciliation
+    def _reset_reconcile(self):
+        self.rec_t, self.rec_v = None, 0.0            # last point where the model was set to TVI
+        self.tvi_prev = self.tvi_prev_t = None        # TVI and time of the previous poll
+        self.n_reconciled = 0
+
+    def _add_delivered(self, t0, t1, ml):
+        self.history.append({"from": E.format_time(t0), "to": E.format_time(t1), "delivered": round(ml, 4),
+                             "units": "mL", "source": "as50-tvi"})
+        self.n_reconciled += 1
+
+    def _reconcile(self, now):
+        """Called after every answered poll: when TVI has ticked since the previous poll, the model
+        takes TVI as what went in up to the tick (the midpoint of the two polls)."""
+        v = self.tvi
+        if v is None:
+            return
+        prev, prev_t = self.tvi_prev, self.tvi_prev_t
+        self.tvi_prev, self.tvi_prev_t = v, now
+        if self.rec_t is None or prev is None or v == prev:
+            return
+        t_tick = max((prev_t + now) / 2.0, self.rec_t)
+        if v < self.rec_v - 1e-9:                     # totaliser went back (cleared on the pump?)
+            self.say(f"pump TVI went back from {self.rec_v:g} to {v:g} mL; model keeps its own count from here",
+                     "warn")
+            self.rec_t, self.rec_v = t_tick, v
+            return
+        if t_tick - self.rec_t < RECONCILE_MIN_S:
+            return
+        before = history_ml(self.history, t_tick)
+        self._add_delivered(self.rec_t, t_tick, v - self.rec_v)
+        self.rec_t, self.rec_v = t_tick, v
+        self.jsonl.write(json.dumps({"t": local_time(now), "event": f"reconcile to TVI {v:g} mL "
+                                     f"(model had {before:.3f} mL)", "level": "debug"}) + "\n")
+
+    def _reconcile_close(self, now):
+        """Close the open stretch at TVI now (pump stopped, e.g. before a concentration change)."""
+        if self.rec_t is not None and self.tvi is not None and now > self.rec_t and self.tvi >= self.rec_v:
+            self._add_delivered(self.rec_t, now, self.tvi - self.rec_v)
+            self.rec_t, self.rec_v = now, self.tvi
 
     def _read_limits(self):
         self.maxrate = min(float(self.dev.query("MAXRATE")), self.a.max_rate)
@@ -557,14 +637,7 @@ class Controller:
         except (AS50Timeout, AS50Error) as e:
             self.comm_errors += 1
             self.say(f"pump did not answer ({e}); {self.comm_errors}/3", "warn")
-            if self.running and self.comm_gap_t is None and self.last_ok_t is not None:
-                # fail-safe stops the motor and silences the pump (Programmer's p.19): count no
-                # infusion from its last answer; put the volume back if it answers RUNNING again
-                self.comm_gap_t, self.comm_gap_tvi = self.last_ok_t, self.tvi
-                self._record_rate(0.0, self.last_ok_t)
-                self.history[-1]["source"] = "as50-noreply"
-                self.say(f"model: no infusion counted from the pump's last answer at "
-                         f"{local_time(self.last_ok_t)[11:19]} until it answers again", "warn")
+            self._open_comm_gap()
             if self.comm_errors >= 3:
                 raise Fault("pump stopped answering (3 missed replies): fail-safe error on the pump? "
                             "(see its display, e.g. ERROR M016015); it stops itself after 10 s (TMR)")
@@ -587,6 +660,7 @@ class Controller:
                 self.say(f"pump answered again after {gap:.0f} s and is RUNNING; model uses "
                          f"{r_gap:.1f} mL/h for the gap (TVI +{dv if dv is not None else float('nan'):.2f} mL)")
             self.comm_gap_t = self.comm_gap_tvi = None
+        self._reconcile(now)
         alarms = sorted(flags & set(ALARM_FLAGS))
         if alarms:
             raise Fault(f"pump alarm: {', '.join(alarms)}")
@@ -689,19 +763,14 @@ class Controller:
         self.idle_quiet = True
 
     def model_ml(self, t=None):
-        """mL commanded since the case started, from the rate history (independent of concentration)."""
+        """mL in the model since the case started: pump TVI up to its last tick, commanded rates after."""
         t = self.clock.now() if t is None else t
-        ml, prev = 0.0, None
-        for h in self._history_view(t):
-            if "rate" not in h:
-                continue
-            ht = E.parse_time(h["time"])
-            if prev is not None:
-                ml += prev[1] * (min(ht, t) - prev[0]) / 3600.0
-            prev = (ht, h["rate"])
-        if prev is not None and t > prev[0]:
-            ml += prev[1] * (t - prev[0]) / 3600.0
-        return ml
+        return history_ml(self._history_view(t), t)
+
+    def commanded_ml(self, t=None):
+        """mL the commanded rates alone would have given (no TVI correction), for comparison."""
+        t = self.clock.now() if t is None else t
+        return history_ml([h for h in self._history_view(t) if "delivered" not in h], t)
 
     def stop_pump(self, why):
         note = ""
@@ -944,6 +1013,7 @@ class Controller:
         self.tvi0 = raw
         self.tvi = None
         self.syringe_tvi0 = 0.0
+        self._reset_reconcile()
         self.target = None
         self.paused = False
         self.bolus = None
@@ -967,6 +1037,35 @@ class Controller:
             return False, "응답 없음 (제어 루프 지연)"
         return box["ok"], box["msg"]
 
+    def _open_comm_gap(self):
+        """The pump did not answer: a fail-safe stops the motor and silences the pump (Programmer's
+        p.19), so count no infusion from its last answer; the volume goes back if it answers RUNNING."""
+        if self.running and self.comm_gap_t is None and self.last_ok_t is not None:
+            self.comm_gap_t, self.comm_gap_tvi = self.last_ok_t, self.tvi
+            self._record_rate(0.0, self.last_ok_t)
+            self.history[-1]["source"] = "as50-noreply"
+            self.say(f"model: no infusion counted from the pump's last answer at "
+                     f"{local_time(self.last_ok_t)[11:19]} until it answers again", "warn")
+
+    def _comm_fault_reason(self, e):
+        """A refused or failed message often means the pump has just alarmed (an occlusion makes it
+        leave Computer Control, so the next PRIRATE is refused): name the alarm when STATUS shows one.
+        No answer at all (after the driver's retries) is treated like missed polls: fail-safe."""
+        if isinstance(e, AS50Timeout):
+            self._open_comm_gap()
+            return (f"pump stopped answering ({e}): fail-safe error on the pump? (see its display, "
+                    "e.g. ERROR M016015); it stops itself after 10 s (TMR)")
+        try:
+            flags = self.dev.status()
+        except Exception:  # noqa: BLE001
+            return f"pump communication error: {e}"
+        alarms = sorted(flags & set(ALARM_FLAGS))
+        if alarms:
+            return f"pump alarm: {', '.join(alarms)} (pump refused: {e})"
+        if "REMOTE" not in flags:
+            return f"pump left Computer Control mode (REMOTE flag gone; pump refused: {e})"
+        return f"pump communication error: {e}"
+
     def _dispatch(self, cmd):
         box = cmd[-1] if cmd and isinstance(cmd[-1], dict) and "ev" in cmd[-1] else None
         if box is not None:
@@ -974,7 +1073,7 @@ class Controller:
         try:
             res = self.handle(cmd)
         except (AS50Timeout, AS50Error) as e:
-            self.latch(f"pump communication error: {e}")
+            self.latch(self._comm_fault_reason(e))
             res = (False, f"펌프 통신 오류: {e}")
         except Fault as f:
             self.latch(str(f))
@@ -1129,10 +1228,17 @@ class Controller:
     def _event_log(self, ev):
         t = self.clock.now()
         rec = {"t": local_time(t), "elapsed": (t - self.t_start) if self.t_start else 0.0}
-        rec.update({k: ev.get(k) for k in ("type", "sign", "drug", "amount", "unit", "text") if ev.get(k) not in (None, "")})
+        rec.update({k: ev.get(k) for k in EVENT_FIELDS if ev.get(k) not in (None, "")})
+        try:
+            S, _ = self.model_state(t)
+            rec.update(cp=round(sum(S["p"]), 4), ce=round(sum(S["e"]), 4), target=self.target, site=self.site)
+        except Exception:  # noqa: BLE001 - a record is still worth keeping without the model values
+            pass
         with self.lock:
             self.events.append(rec)
         parts = [str(rec.get(k)) for k in ("type", "sign", "drug", "amount", "unit", "text") if rec.get(k) is not None]
+        if rec.get("bis") is not None:
+            parts.append(f"BIS {rec['bis']:g}")
         self.say("EVENT " + " ".join(parts))
         self.jsonl.write(json.dumps({"t": rec["t"], "record": rec}) + "\n")
         self.jsonl.flush()
@@ -1157,6 +1263,7 @@ class Controller:
         self.cfg = dict(cfg)                       # cfg target is the F5 preset; Ctrl+E/P change a live one
         self._derive(K)
         if conc_changed:
+            self._reconcile_close(self.clock.now())
             if delivered:
                 self.history.append({"time": self._next_ts(), "infusate": self.infusate, "source": "as50"})
             else:
@@ -1266,7 +1373,7 @@ class Controller:
                      "running": self.running, "rate": self.cmd_rate, "tvi": self.tvi,
                      "maxRate": self.maxrate, "minRate": self.minrate, "maxVolume": self.max_volume,
                      "hardMaxVolume": self.hard_max_volume, "syringe": self.cfg["syringe"]},
-            "cp": cp, "ce": ce, "modelMl": model_ml, "dose": dose, "infRate": inf_rate, "infRateUnits": inf_units,
+            "cp": cp, "ce": ce, "modelMl": model_ml, "cmdMl": self.commanded_ml(t), "dose": dose, "infRate": inf_rate, "infRateUnits": inf_units,
             "ceAwake": self.ce_awake, "wakeMin": wake, "cpMax": self.cp_max, "cpMaxLimited": self.cpmax_limited,
             "volLeft": left, "minToCap": to_cap,
             "syringeLeft": syr_left,
@@ -1304,12 +1411,12 @@ class Controller:
         row = [round(el, 1), self.target, cp, ce, self.cmd_rate, self.tvi, mml]
         with self.lock:
             self.series.append(row)
-            if len(self.series) > 7200:
-                self.series = self.series[-7200:]
+            if len(self.series) > 7200:               # keep the whole case: older half at half density
+                self.series = self.series[:-3600][::2] + self.series[-3600:]
         self.csvw.writerow([local_time(t, " ")[:23], f"{el:.1f}", self.target, self.site, f"{cp:.5g}", f"{ce:.5g}",
                             self.cmd_rate, int(self.running), self.tvi, f"{mml:.3f}",
                             phase, "|".join(sorted(self.flags)), self.fault or "", self.state(),
-                            f"{H['delivered']:.4g}", self.drug])
+                            f"{H['delivered']:.4g}", self.drug, f"{self.commanded_ml(t):.3f}"])
         self.csvf.flush()
         return cp, ce, phase, mml
 
@@ -1347,7 +1454,7 @@ class Controller:
                 except Fault as f:
                     self.latch(str(f))
                 except (AS50Timeout, AS50Error) as e:
-                    self.latch(f"pump communication error: {e}")
+                    self.latch(self._comm_fault_reason(e))
                 try:
                     while True:
                         self._dispatch(self.cmdq.get_nowait())
@@ -1380,7 +1487,7 @@ class Controller:
                 except Fault as f:
                     self.latch(str(f))
                 except (AS50Timeout, AS50Error) as e:
-                    self.latch(f"pump communication error: {e}")
+                    self.latch(self._comm_fault_reason(e))
                 if end_at is not None and m >= end_at:
                     self.say(f"--minutes {self.a.minutes} reached: stopping")
                     break
@@ -1496,6 +1603,25 @@ def make_handler(app, token: str):
                 self._send(200, page, "text/html")
             elif u.path == "/api/state":
                 self._json(200, {"meta": meta(), "pumps": [c.snapshot(full=True) for c in ctls]})
+            elif u.path == "/api/events.csv":           # F11 record sheet, one row per record
+                try:
+                    c = ctls[int(q.get("pump", ["1"])[0]) - 1]
+                except (ValueError, IndexError):
+                    self._send(404, '{"error":"not found"}')
+                    return
+                import io
+                buf = io.StringIO()
+                w = csv.writer(buf)
+                cols = ["time", "elapsed_min", "type", "bis", "sign", "drug", "amount", "unit", "text",
+                        "cp", "ce", "target", "site"]
+                w.writerow(cols)
+                with c.lock:
+                    evs = list(c.events)
+                for e in evs:
+                    w.writerow([local_time(E.parse_time(e["t"]), " ")[:19], f"{e.get('elapsed', 0) / 60:.2f}"]
+                               + [f"{e[k]:g}" if isinstance(e.get(k), float) else e.get(k, "") for k in cols[2:]])
+                self._send(200, ("\ufeff" + buf.getvalue()).encode("utf-8"), "text/csv",
+                           {"Content-Disposition": f'attachment; filename="{os.path.basename(c.log_path)}_events.csv"'})
             elif u.path == "/api/csv":
                 try:
                     c = ctls[int(q.get("pump", ["1"])[0]) - 1]
@@ -1555,6 +1681,7 @@ def make_handler(app, token: str):
                 elif path == "/api/event":
                     ev = {k: body.get(k) for k in ("type", "sign", "drug", "amount", "unit", "text")}
                     ev = {k: (str(v)[:200] if v is not None else None) for k, v in ev.items()}
+                    ev["bis"] = _num(body.get("bis"), "BIS", 0, 100, allow_none=True)
                     ok, msg = c.request("event", ev)
                 else:
                     self._send(404, '{"error":"not found"}')
@@ -1620,6 +1747,8 @@ def main():
                     help="do not compare the Mac clock with internet time (time.apple.com) at start-up")
     ap.add_argument("--no-trace", dest="trace", action="store_false",
                     help="do not write logs/serial_<time>.log (every message to/from the pump)")
+    ap.add_argument("--sim-prirate-gap", type=float, default=0.0,
+                    help="sim: seconds of no flow after each rate change while running (bench: about 1 s)")
     ap.add_argument("--sim-stop-lag", type=float, default=3.0,
                     help="sim: seconds STATUS keeps RUNNING after STOP (bench 2026-12-04: 2-4 s)")
     ap.add_argument("--sim-idle-sticky", action="store_true",
@@ -1661,6 +1790,7 @@ def main():
             devs.append(SimAS50(reply_delay=0.15 / a.speed, reject_rate_change_running=a.sim_reject_running,
                                 alarm_after=a.sim_alarm_after, idle_sticky=a.sim_idle_sticky,
                                 stop_lag=a.sim_stop_lag, failsafe_after=a.sim_failsafe_after,
+                                prirate_gap=a.sim_prirate_gap,
                                 clock=clock.mono))
             labels.append(f"SIM x{a.speed:g}")
     else:

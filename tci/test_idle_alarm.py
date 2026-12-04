@@ -8,6 +8,8 @@ RUNNING for 2-4 s after an ACKed STOP on the bench (2026-12-04); that must not l
 restart in that window waits, and a pump still RUNNING 8 s after STOP still faults.
 Fail-safe (bench ERROR M016015): when the pump goes silent mid-infusion, the model stops counting
 infusion from its last answer (no phantom volume, Cp stops rising) and a FAULT follows.
+Delivery: a pump that loses about 1 s of flow per rate change (bench 2026-12-04 12:55, TVI 8% short)
+must not leave the model ahead of TVI; the model follows TVI and DELIVERY_MISMATCH does not appear.
 """
 import argparse
 import io
@@ -48,10 +50,10 @@ def cfg(max_volume=20.0):
 
 
 def run(script, sticky=False, silence=True, alarm_after=None, max_volume=20.0, label="", stop_lag=3.0,
-        failsafe_after=None):
+        failsafe_after=None, prirate_gap=0.0):
     clock = T.Clock(SPEED)
     sim = SimAS50(reply_delay=0.15 / SPEED, clock=clock.mono, idle_sticky=sticky, alarm_after=alarm_after,
-                  stop_lag=stop_lag, failsafe_after=failsafe_after)
+                  stop_lag=stop_lag, failsafe_after=failsafe_after, prirate_gap=prirate_gap)
     a = make_args(idle_silence=silence, max_volume=max_volume)
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
@@ -118,7 +120,7 @@ def main():
     # 4) STOP lag: bolus ends with STOP, target set right after; target lowered (STOP) and raised 1 s later
     lag = [("bolus", (20.0,), 17.5), ("target", (3.0, "effect"), 40), ("target", (0.5, "effect"), 1),
            ("target", (3.0, "effect"), 40), ("stop", (), 2), ("start", (), 30), ("stop", (), 20)]
-    for lag_s in (3.0, 5.0):
+    for lag_s in (3.0, 6.0):      # 6 s: some 2-s poll always lands between the 4-s re-send and the end
         s_l, c_l, log_l = run(lag, stop_lag=lag_s, label=f"STOP lag {lag_s:g} s")
         assert c_l.fault is None, c_l.fault
         assert "RUNNING cleared" in log_l, "lag not seen"
@@ -135,6 +137,18 @@ def main():
     assert abs(gap) < 0.6, "model counted infusion after the pump went silent"
     assert any(h.get("source") == "as50-noreply" for h in c_f.history)
     assert "no infusion counted" in log_f
+
+    # 6) under-delivery: 1 s without flow after every rate change while running; model must follow TVI
+    s_d, c_d, log_d = run([("target", (3.0, "effect"), 600), ("target", (2.0, "effect"), 120),
+                           ("target", (3.5, "effect"), 300)], max_volume=40.0, prirate_gap=1.0,
+                          label="1 s flow gap per rate change")
+    cmd, mod, tvi = c_d.commanded_ml(), c_d.model_ml(), s_d.tvi
+    print(f"   commanded {cmd:.3f} mL, pump TVI {tvi:.3f} mL ({(tvi / cmd - 1) * 100:+.1f}%), "
+          f"model {mod:.3f} mL ({mod - tvi:+.3f}), {c_d.n_reconciled} TVI reconciliations")
+    assert c_d.fault is None, c_d.fault
+    assert cmd - tvi > 0.3, "the sim should lose volume with the flow gap"
+    assert abs(mod - tvi) < 0.15, "model does not follow TVI"
+    assert "DELIVERY_MISMATCH" not in log_d, "DELIVERY_MISMATCH still raised"
     print("ALL IDLE CHECKS OK")
 
 

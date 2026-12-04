@@ -7,7 +7,7 @@
 
 Baxter Auto Syringe AS50 시린지 펌프를 Mac에서 RS-232로 제어해 목표농도조절주입(TCI)을 재현하는 컨트롤러입니다. 계산은 stanpumpR TCI 알고리즘(Shafer–Gregg 1992)을 Python으로 옮긴 엔진이 하고, 화면 구성과 단축키는 아산펌프 2.1.5를 참고했습니다.
 
-현재 버전: **0.3.0** ([CHANGELOG](CHANGELOG.md))
+현재 버전: **0.4.0** ([CHANGELOG](CHANGELOG.md))
 
 ## 빠른 시작
 

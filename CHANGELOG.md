@@ -2,9 +2,23 @@
 
 버전 형식은 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다. 실기 검증을 마치지 않은 벤치 시험용이라 0.x로 둡니다. 버전 번호는 `tci/tci_as50.py`의 `__version__`에 있고, 터미널 첫 줄, 상태 화면 제목줄, 로그 첫 줄(`version`)에 찍힙니다.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-04
 
-- `docs/manuals/`에 Baxter AS50 Programmer's·Operator's·Service Manual 추가(Baxter 저작물, 비공개 참고용, MIT 대상 아님).
+12:55–13:16 실기 물 시험(22분)에서 나온 DELIVERY_MISMATCH를 고치고, 기록지 BIS와 그래프 시간 창을 넣은 판입니다.
+
+### 고침
+- **DELIVERY_MISMATCH:** 펌프가 명령보다 약 8% 적게 넣어(TVI 17.00 mL 대 모델 18.43 mL, `volumeInfused 169 mg vs history 182.891 mg`) API가 경고를 냈습니다. 유지 단계에서 PRIRATE마다 약 1–1.4초어치 흐름이 빠지고(추정), 시작할 때 약 2초 늦게 나갑니다. 이제 TVI가 바뀔 때마다(최소 10초 간격) 실제로 들어간 부피를 stanpumpR API의 `delivered` 이력 항목으로 넣어 모델이 TVI를 따라갑니다. 명령 속도로 계산한 부피는 CSV `cmd_ml` 열과 F12 요약에 남깁니다.
+- **FAULT 이유:** 펌프가 명령을 거부하면 STATUS를 읽어 알람 이름(폐색, EMPTY 등)이나 원격 모드 해제를 FAULT 문구에 적습니다. 명령에 응답이 없으면 fail-safe 가능성으로 보고 무응답 처리(주입 0 계산)를 합니다.
+
+### 추가
+- **BIS 수동 기록:** F11 창 맨 위 BIS 칸(0–100). F11 → 숫자 → Enter. 기록 순간의 모델 Cp·Ce·Target을 같이 저장하고, 그래프 세로선에 "LOC · BIS 45"처럼 표시합니다. F12 이벤트 표에 BIS·Ce 열.
+- **기록지 CSV:** F12의 「기록지 CSV」(`/api/events.csv?pump=N`, 시각·경과·이벤트·BIS·징후·약물·용량·메모·Cp·Ce·Target, Excel용 UTF-8 BOM).
+- **그래프 시간 창:** 15분·30분·60분·전체, ◀▶·트랙패드 가로 스와이프·Shift+휠로 지난 기록 보기, 「지금으로」 버튼. 고른 시간 창은 브라우저에 저장. 오래된 그래프 점은 버리지 않고 솎아서 보관하므로 「전체」에서 증례 전체가 보입니다.
+- `docs/manuals/`에 Baxter AS50 Programmer's·Operator's·Service Manual(Baxter 저작물, 비공개 참고용, MIT 대상 아님).
+- 가상 펌프 `--sim-prirate-gap`(운전 중 속도 변경 때 흐름이 끊기는 시간), `test_idle_alarm.py` 흐름 끊김 시나리오.
+
+### 실기 확인
+- 2초 폴링·0.2초 메시지 간격으로 바꾼 뒤 22분 시험에서 ERROR M016015가 나지 않았습니다(1회).
 
 ## [0.3.0] - 2026-12-04
 

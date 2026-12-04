@@ -105,6 +105,14 @@ table.h td, table.h th { padding: 3px 6px; border-bottom: 1px solid var(--line);
 .log { font: 11px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; max-height: 40vh; overflow: auto; }
 .log .warn { color: var(--warn-ink); } .log .fault { color: var(--bad-ink); font-weight: 700; }
 .tabs { display: flex; gap: 6px; margin-bottom: 8px; } .tabs button.on { border-color: var(--accent); color: var(--accent); }
+/* chart time window: span buttons, look back, return to now */
+.win { margin-left: auto; display: inline-flex; gap: 3px; align-items: center; }
+.win button { font-size: 11.5px; padding: 0 7px; line-height: 18px; }
+.win button.on { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+.win button.past { background: var(--warn-bg); color: var(--warn-ink); border-color: #d9a400; font-weight: 700; }
+.win button:disabled { opacity: .4; cursor: default; }
+.win .gap { width: 6px; }
+#evtBis { font-size: 20px; font-weight: 700; max-width: 120px; }
 </style>
 </head>
 <body>
@@ -170,6 +178,9 @@ table.h td, table.h th { padding: 3px 6px; border-bottom: 1px solid var(--line);
 <dialog id="dlgEvt">
   <div class="dh"><span>Record Event (F11)</span><span class="u" id="evtTime"></span></div>
   <div class="db" style="min-width:420px">
+    <div class="fg" style="margin-bottom:8px">
+      <label for="evtBis" style="font-size:14px;color:var(--ink);font-weight:700">BIS</label><input id="evtBis" type="number" min="0" max="100" step="1" inputmode="numeric" placeholder="0–100"><span class="u" id="evtCe"></span>
+    </div>
     <div class="radios" id="evtRadios"></div>
     <div class="fg">
       <label>Signs of inadequate anesthesia</label><select id="evtSign"><option></option><option>Movement</option><option>Tachycardia</option><option>Hypertension</option><option>Sweating</option><option>Tearing</option><option>Grimace</option></select><span></span>
@@ -177,6 +188,7 @@ table.h td, table.h th { padding: 3px 6px; border-bottom: 1px solid var(--line);
       <label>Amount</label><input id="evtAmt" type="number" step="any"><select id="evtUnit"><option>mg</option><option>mcg</option><option>mL</option><option>U</option></select>
       <label>Events</label><input id="evtText" type="text" style="grid-column: span 2">
     </div>
+    <div class="hint">BIS는 모니터에 보이는 값을 직접 넣습니다(선택). BIS만 넣고 Enter로 저장해도 됩니다. 기록 순간의 모델 Cp·Ce·Target이 함께 저장되고 F12 표와 이벤트 CSV에 나옵니다.</div>
   </div>
   <div class="df"><span class="err" id="evtErr"></span><button id="evtCancel">Cancel</button><button class="pri" id="evtOk">OK</button></div>
 </dialog>
@@ -205,6 +217,47 @@ const HOVER = {};        // pump index -> time (min) under the pointer on either
 const fmt = (x, d = 2) => (x === null || x === undefined || !isFinite(x)) ? "–" : Number(x).toFixed(d);
 
 // ------------------------------------------------------------------ layout
+// chart time window: the same span for every pump; looking back is per pump
+const SPANS = [15, 30, 60, 0];          // minutes shown; 0 = whole case
+let SPAN = +(localStorage.getItem("as50.span") || 30);
+if (!SPANS.includes(SPAN)) SPAN = 30;
+const VIEW_END = {};                    // pump index -> right edge (min) while looking back; absent = follow now
+function liveWindow(now) {
+  if (!SPAN) return [0, Math.max(15, Math.ceil((now * 1.08 + 3) / 5) * 5)];
+  const ahead = SPAN / 3, step = SPAN / 6;      // 30 min: 20 back, 10 ahead for the stop forecast
+  const xmin = Math.max(0, Math.floor((now - (SPAN - ahead)) / step) * step);
+  return [xmin, xmin + SPAN];
+}
+function viewWindow(i, now) {
+  const live = liveWindow(now), end = VIEW_END[i];
+  if (end === undefined) return live;
+  if (!SPAN || end >= live[1]) { delete VIEW_END[i]; renderWin(i); return live; }
+  const xmax = Math.max(SPAN, end);
+  return [xmax - SPAN, xmax];
+}
+function renderWin(i) {
+  const el = $("win" + i); if (!el) return;
+  const past = VIEW_END[i] !== undefined;
+  el.innerHTML = SPANS.map(s => `<button data-s="${s}" class="${s === SPAN ? "on" : ""}" title="그래프에 보일 시간">${s ? s + "분" : "전체"}</button>`).join("") +
+    `<span class="gap"></span><button data-p="-1" title="이전 시간 보기 (가로 스크롤, Shift+휠)" ${SPAN ? "" : "disabled"}>◀</button>` +
+    `<button data-p="1" title="뒤로 (지금 쪽)" ${past ? "" : "disabled"}>▶</button>` +
+    `<button data-now="1" class="${past ? "past" : ""}" ${past ? "" : "disabled"} title="실시간으로 돌아가기">${past ? "지난 기록 보는 중 · 지금으로" : "지금"}</button>`;
+}
+function pan(i, dmin) {
+  const P = D && D.pumps[i]; if (!P || !SPAN || !P.series) return;
+  const live = liveWindow(P.elapsed / 60);
+  const cur = VIEW_END[i] === undefined ? live[1] : VIEW_END[i];
+  const end = Math.max(SPAN, cur + dmin);
+  const was = VIEW_END[i] !== undefined;
+  if (end >= live[1]) delete VIEW_END[i]; else VIEW_END[i] = end;
+  if (was !== (VIEW_END[i] !== undefined)) renderWin(i);
+  redrawPump(i);
+}
+function setSpan(s) {
+  SPAN = s; localStorage.setItem("as50.span", s);
+  for (const k in VIEW_END) delete VIEW_END[k];
+  D.pumps.forEach((_, i) => { renderWin(i); redrawPump(i); });
+}
 function buildPumps() {
   const n = D.pumps.length;
   if ($("pumps").dataset.n == n) return;
@@ -214,7 +267,7 @@ function buildPumps() {
     <div class="left">
       <div class="phead" data-i="${i}"><span class="nm">Pump${i + 1}</span><span class="st" id="st${i}"></span><span class="conn" id="pc${i}"></span><span class="info" id="hd${i}"></span></div>
       <div class="faultbar" id="fb${i}"></div>
-      <div class="chartbox conc"><div class="lg"><span><i class="sw" style="background:var(--cp)"></i>Plasma (Cp)</span><span><i class="sw" style="background:var(--ce)"></i>Effect site (Ce)</span><span><i class="sw" style="background:var(--tgt)"></i>Target</span><span><i class="sw" style="background:var(--awake)"></i>Ce_awake (가로줄)</span><span>점선: 지금 멈출 때 예측</span><span id="yu${i}"></span></div><div class="cv"><canvas id="cc${i}"></canvas></div></div>
+      <div class="chartbox conc"><div class="lg"><span><i class="sw" style="background:var(--cp)"></i>Plasma (Cp)</span><span><i class="sw" style="background:var(--ce)"></i>Effect site (Ce)</span><span><i class="sw" style="background:var(--tgt)"></i>Target</span><span><i class="sw" style="background:var(--awake)"></i>Ce_awake (가로줄)</span><span>점선: 지금 멈출 때 예측</span><span id="yu${i}"></span><span class="win" id="win${i}"></span></div><div class="cv"><canvas id="cc${i}"></canvas></div></div>
       <div class="chartbox rate"><div class="lg"><span><i class="sw" style="background:var(--rate)"></i>Pump rate (mL/h)</span></div><div class="cv"><canvas id="cr${i}"></canvas></div></div>
     </div>
     <div class="side">
@@ -247,7 +300,24 @@ function buildPumps() {
     cv.addEventListener("pointermove", move);
     cv.addEventListener("pointerdown", move);
     cv.addEventListener("pointerleave", () => { delete HOVER[i]; redrawPump(i); });
+    // trackpad sideways swipe or Shift+wheel moves the time window
+    cv.addEventListener("wheel", (e) => {
+      const side = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+      if (!SPAN || !(side || e.shiftKey)) return;
+      e.preventDefault();
+      const m = cv._m; if (!m) return;
+      pan(i, (side ? e.deltaX : e.deltaY) / (m.w - m.L - m.R) * SPAN);
+    }, {passive: false});
   }));
+  D.pumps.forEach((p, i) => {
+    renderWin(i);
+    $("win" + i).onclick = (e) => {
+      const b = e.target.closest("button"); if (!b || b.disabled) return;
+      if (b.dataset.s !== undefined) setSpan(+b.dataset.s);
+      else if (b.dataset.p) pan(i, +b.dataset.p * SPAN / 2);
+      else if (b.dataset.now) { delete VIEW_END[i]; renderWin(i); redrawPump(i); }
+    };
+  });
 }
 function redrawPump(i) { const P = D && D.pumps[i]; if (P && P.state !== "connecting") drawPump(i, P); }
 
@@ -276,6 +346,11 @@ function valAt(s, t) {          // series value at time t (min): step = last val
   if (s.step) { const v = t >= b[0] ? b[1] : a[1]; return ok(v) ? v : null; }
   if (!ok(a[1]) || !ok(b[1])) return null;
   return b[0] === a[0] ? b[1] : a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0]);
+}
+function evLabel(ev) {
+  const name = ev.type || ev.sign || ev.drug || ev.text;
+  const bis = ev.bis !== undefined && ev.bis !== null ? `BIS ${+ev.bis}` : null;
+  return [name, bis].filter(Boolean).join(" · ") || "event";
 }
 function chart(cv, series, opt) {
   const dpr = window.devicePixelRatio || 1;
@@ -313,7 +388,7 @@ function chart(cv, series, opt) {
   for (const ev of (opt.events || [])) {
     const x = X(ev.elapsed / 60); g.strokeStyle = css("--ev"); g.fillStyle = css("--ev"); g.setLineDash([1, 2]);
     g.beginPath(); g.moveTo(x, T); g.lineTo(x, h - B); g.stroke(); g.setLineDash([]);
-    g.save(); g.translate(x + 3, T + 2); g.rotate(Math.PI / 2); g.fillText(ev.type || ev.text || "event", 0, 0); g.restore();
+    g.save(); g.translate(x + 3, T + 2); g.rotate(Math.PI / 2); g.fillText(evLabel(ev), 0, 0); g.restore();
   }
   for (const s of series) {
     g.strokeStyle = s.color; g.lineWidth = s.width || 2; g.setLineDash(s.dash || []);
@@ -366,7 +441,9 @@ function chart(cv, series, opt) {
 function drawPump(i, P) {
   if (!P.series) return;
   const ser = P.series, now = P.elapsed / 60;
-  const xmin = Math.max(0, Math.floor((now - 20) / 5) * 5), xmax = xmin + 30;
+  const [xmin, xmax] = viewWindow(i, now);
+  const back = document.querySelector(`#win${i} [data-p="-1"]`);
+  if (back) back.disabled = !SPAN || xmin <= 0;     // nothing earlier to show
   const fc = (P.forecastOff || []).map(r => [now + r[0] / 60, r[1], r[2]]);
   const M = (k) => ser.map(r => [r[0] / 60, r[k]]);
   const hover = HOVER[i], clock = !(D.meta && D.meta.sim);   // wall-clock time only on the real pump
@@ -724,14 +801,22 @@ $("evtRadios").innerHTML = EVENTS.map(e => `<label><input type="radio" name="evt
 function openEvt() {
   $("evtTime").textContent = new Date().toLocaleString();
   document.querySelectorAll('input[name="evt"]').forEach(r => r.checked = false);
-  ["evtSign", "evtDrug", "evtAmt", "evtText"].forEach(k => $(k).value = ""); $("evtErr").textContent = "";
+  ["evtBis", "evtSign", "evtDrug", "evtAmt", "evtText"].forEach(k => $(k).value = ""); $("evtErr").textContent = "";
+  const P = D && D.pumps[active];
+  $("evtCe").textContent = P && P.state !== "connecting" ? `지금 모델 Ce ${fmt(P.ce, 3)} ${P.units} (Pump${active + 1})` : "";
   $("dlgEvt").showModal();
+  $("evtBis").focus();
 }
 $("evtOk").onclick = async () => {
   const r = document.querySelector('input[name="evt"]:checked');
   const ev = {type: r ? r.value : null, sign: $("evtSign").value || null, drug: $("evtDrug").value || null,
-    amount: $("evtAmt").value || null, unit: $("evtAmt").value ? $("evtUnit").value : null, text: $("evtText").value || null};
-  if (!ev.type && !ev.sign && !ev.drug && !ev.text) { $("evtErr").textContent = "기록할 내용을 고르세요"; return; }
+    amount: $("evtAmt").value || null, unit: $("evtAmt").value ? $("evtUnit").value : null, text: $("evtText").value || null, bis: null};
+  const bs = $("evtBis").value.trim();
+  if (bs !== "" || $("evtBis").validity.badInput) {
+    ev.bis = Number(bs);
+    if (bs === "" || !Number.isFinite(ev.bis) || ev.bis < 0 || ev.bis > 100) { $("evtErr").textContent = "BIS는 0–100 사이 숫자로 넣으세요"; $("evtBis").focus(); return; }
+  }
+  if (!ev.type && !ev.sign && !ev.drug && !ev.text && ev.bis === null) { $("evtErr").textContent = "기록할 내용을 고르거나 BIS를 넣으세요"; return; }
   const j = await run("/api/event", ev);
   if (!j.ok) { $("evtErr").textContent = j.msg; return; }
   $("dlgEvt").close();
@@ -741,7 +826,7 @@ $("evtCancel").onclick = () => $("dlgEvt").close();
 // ---- F12
 let histTab = "ev";
 function openHist() {
-  $("histLinks").innerHTML = D.pumps.map((P, i) => `<a href="/api/csv?pump=${i + 1}" download>Pump${i + 1} CSV</a>`).join(" · ");
+  $("histLinks").innerHTML = D.pumps.map((P, i) => `<a href="/api/csv?pump=${i + 1}" download>Pump${i + 1} CSV</a> · <a href="/api/events.csv?pump=${i + 1}" download>Pump${i + 1} 기록지 CSV</a>`).join(" · ");
   renderHist(); $("dlgHist").showModal();
 }
 function renderHist() {
@@ -750,14 +835,14 @@ function renderHist() {
     const rows = [];
     D.pumps.forEach((P, i) => (P.events || []).forEach(e => rows.push([e.elapsed, `Pump${i + 1}`, e])));
     rows.sort((a, b) => a[0] - b[0]);
-    $("histBody").innerHTML = rows.length ? `<table class="h"><tr><th>시각</th><th>경과 (min)</th><th>펌프</th><th>이벤트</th><th>징후</th><th>약물</th><th>내용</th></tr>` +
-      rows.map(([el, pn, e]) => `<tr><td>${esc(e.t.slice(11, 19))}</td><td>${fmt(el / 60)}</td><td>${pn}</td><td>${esc(e.type || "")}</td><td>${esc(e.sign || "")}</td><td>${esc((e.drug || "") + (e.amount ? ` ${e.amount} ${e.unit || ""}` : ""))}</td><td>${esc(e.text || "")}</td></tr>`).join("") + "</table>" : "이벤트 없음 (F11로 기록)";
+    $("histBody").innerHTML = rows.length ? `<table class="h"><tr><th>시각</th><th>경과 (min)</th><th>펌프</th><th>이벤트</th><th>BIS</th><th>Ce (모델)</th><th>징후</th><th>약물</th><th>내용</th></tr>` +
+      rows.map(([el, pn, e]) => `<tr><td>${esc(e.t.slice(11, 19))}</td><td>${fmt(el / 60)}</td><td>${pn}</td><td>${esc(e.type || "")}</td><td><b>${e.bis === undefined || e.bis === null ? "" : +e.bis}</b></td><td>${e.ce === undefined ? "" : fmt(e.ce, 3)}</td><td>${esc(e.sign || "")}</td><td>${esc((e.drug || "") + (e.amount ? ` ${e.amount} ${e.unit || ""}` : ""))}</td><td>${esc(e.text || "")}</td></tr>`).join("") + "</table>" : "이벤트 없음 (F11로 기록)";
   } else if (histTab === "log") {
     $("histBody").innerHTML = D.pumps.map((P, i) => `<h4>Pump${i + 1} · ${esc(P.logPath || "")}</h4><div class="log">${(P.log || []).map(l => `<div class="${l.level}">${esc(l.t.slice(11, 19))} ${esc(l.msg)}</div>`).join("")}</div>`).join("");
   } else {
     $("histBody").innerHTML = `<table class="h"><tr><th></th>${D.pumps.map((_, i) => `<th>Pump${i + 1}</th>`).join("")}</tr>` +
       [["약물", P => P.drugName], ["모델", P => esc(P.model.label)], ["상태", P => STATE[P.state] || P.state], ["경과 (min)", P => fmt(P.sinceStart / 60)],
-       ["총량", P => `${fmt(P.dose, 1)} ${P.massUnits}`], ["모델 부피 / TVI (mL)", P => `${fmt(P.modelMl)} / ${P.pump.tvi === null ? "----" : fmt(P.pump.tvi)}`],
+       ["총량", P => `${fmt(P.dose, 1)} ${P.massUnits}`], ["모델 부피 / TVI / 명령 (mL)", P => `${fmt(P.modelMl)} / ${P.pump.tvi === null ? "----" : fmt(P.pump.tvi)} / ${fmt(P.cmdMl)}`],
        ["Cp / Ce", P => `${fmt(P.cp, 3)} / ${fmt(P.ce, 3)} ${P.units}`], ["Wake up (min)", P => P.wakeMin === null ? "–" : fmt(P.wakeMin)], ["로그", P => esc(P.logPath || "")]]
         .map(([k, f]) => `<tr><td>${k}</td>${D.pumps.map(P => `<td>${P.state === "connecting" ? "–" : f(P)}</td>`).join("")}</tr>`).join("") + "</table>";
   }

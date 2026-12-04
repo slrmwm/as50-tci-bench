@@ -15,6 +15,9 @@ Options let a dry run exercise the controller's fault paths:
                               (bench 2026-12-04, V7.01.05: 2-4 s; default 3)
   failsafe_after              seconds after the first PRIST: fail-safe (like ERROR M016015 on the bench,
                               2026-12-04): motor stops, the pump never answers again (AS50Timeout)
+  prirate_gap                 seconds of no flow after each PRIRATE accepted while running (the bench
+                              run of 2026-12-04 12:55 lost about 8% of the commanded volume in maintenance,
+                              roughly 1 s per rate change, estimated); TVI shows what really went in
 
 PUMP IS IDLE (Operator's Manual 07-19-B3-430 pp.19, 78, 81; Programmer's Manual App. B, p.30):
 in Standby the sim raises IDLE 15 s after an infusion stops and 2 min after entering Standby,
@@ -44,7 +47,7 @@ def encode_status(flags) -> str:
 class SimAS50:
     def __init__(self, maxrate="438", minrate=".2", reply_delay=0.15, reject_rate_change_running=False,
                  alarm_after=None, speed=1.0, clock=time.monotonic, idle_sticky=False, stop_lag=3.0,
-                 failsafe_after=None):
+                 failsafe_after=None, prirate_gap=0.0):
         self.flags = {"REMOTE"}
         self.v = {"DEV": "AS50,SIM", "SYRINGE": "-,--", "MODE": "---", "PRIRATE": "---", "PRIVTBI": "---",
                   "TMR": "60,1", "MAXRATE": maxrate, "MINRATE": minrate}
@@ -63,6 +66,8 @@ class SimAS50:
         self.run_shadow_until = -1e18   # STATUS shows RUNNING until then after a STOP
         self.failsafe_after = failsafe_after
         self.dead = False               # fail-safe: no more replies, motor stopped
+        self.prirate_gap = prirate_gap
+        self.flow_from = -1e18          # no flow before this time (after a PRIRATE while running)
         # PUMP IS IDLE
         self.idle_sticky = idle_sticky
         self.standby_since = self.t_last
@@ -115,7 +120,7 @@ class SimAS50:
             self.flags.add("COMMTIMEOUT")
             self.flags.discard("REMOTE")
         if "RUNNING" in self.flags and self.v["PRIRATE"] not in ("---", ""):
-            vol = float(self.v["PRIRATE"]) * dt / 3600.0
+            vol = float(self.v["PRIRATE"]) * max(0.0, now - max(t_prev, self.flow_from)) / 3600.0
             if self.vtbi_left is not None:
                 vol = min(vol, self.vtbi_left)
                 self.vtbi_left -= vol
@@ -202,6 +207,8 @@ class SimAS50:
                         return "REJECT05"
                     if self.reject_running and "RUNNING" in self.flags:
                         return "REJECT08"
+                    if self.prirate_gap and "RUNNING" in self.flags:
+                        self.flow_from = self.clock() + self.prirate_gap
                 if k == "PRIVTBI":
                     self.vtbi_left = float(val)
                 if k in ("MODE", "SYRINGE", "PRIRATE", "PRIVTBI", "TMR"):
