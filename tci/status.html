@@ -76,8 +76,8 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .tb .lb { font-size: 10px; color: var(--muted); }
 .tb:disabled { opacity: .38; cursor: default; }
 .tb:not(:disabled):hover { border-color: var(--accent); }
-.msgbox { flex: 1; min-width: 220px; display: flex; flex-direction: column; justify-content: center; font-size: 12px; padding-left: 6px; }
-#msg { font-weight: 650; } #ticker { color: var(--muted); font: 11px ui-monospace, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msgbox { flex: 1 1 160px; min-width: 120px; overflow: hidden; display: flex; flex-direction: column; justify-content: center; font-size: 12px; padding-left: 6px; }
+#msg { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #ticker { color: var(--muted); font: 11px ui-monospace, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); padding: 0; max-width: 96vw; max-height: 94vh; }
 dialog::backdrop { background: rgba(0,0,0,.35); }
 .dh { padding: 10px 14px; font-weight: 700; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; }
@@ -113,11 +113,36 @@ table.h td, table.h th { padding: 3px 6px; border-bottom: 1px solid var(--line);
 .win button:disabled { opacity: .4; cursor: default; }
 .win .gap { width: 6px; }
 #evtBis { font-size: 20px; font-weight: 700; max-width: 120px; }
+/* bottom-right BIS button */
+.bisbtn { display: flex; align-items: center; gap: 10px; min-width: 150px; margin-left: auto !important; padding: 4px 14px; border: 2px solid var(--accent); border-radius: 10px; background: var(--panel); color: var(--ink); cursor: pointer; font: inherit; margin-left: 6px; }
+.bisbtn .bk { font-size: 18px; font-weight: 800; color: var(--accent); letter-spacing: .03em; }
+.bisbtn .bv { font-size: 26px; font-weight: 750; font-variant-numeric: tabular-nums; min-width: 2.2em; text-align: right; }
+.bisbtn .bt { display: flex; flex-direction: column; font-size: 10.5px; color: var(--muted); line-height: 1.25; text-align: left; }
+.bisbtn:disabled { opacity: .4; cursor: default; }
+.bisbtn:not(:disabled):hover { background: var(--bg); }
+#bisIn { font-size: 34px; font-weight: 750; width: 150px; text-align: center; }
+/* pump kept values from an earlier session */
+.resbar { display: none; align-items: center; gap: 10px; background: var(--warn-bg); color: var(--warn-ink); border: 1px solid #d9a400; border-radius: 8px; padding: 5px 10px; font-weight: 650; flex-wrap: wrap; }
+.resbar button { margin-left: auto; font-weight: 700; }
+.phead .rm { margin-left: auto; font-size: 12px; padding: 1px 9px; }
+.titlebar .addp { margin-left: auto; font-size: 13px; padding: 2px 10px; border-color: var(--accent); color: var(--accent); font-weight: 650; }
+.portlist { display: grid; gap: 6px; margin: 4px 0 10px; }
+.portlist label { display: flex; gap: 8px; align-items: center; font: 13px ui-monospace, Menlo, monospace; }
+/* two pumps: both on one screen; the value panel becomes 3 tiles across */
+#pumps.two .pump { flex: 1 1 0; min-height: 320px; grid-template-columns: minmax(0, 1fr) 430px; }
+#pumps.two .side { grid-template-columns: repeat(6, 1fr); gap: 4px; }
+#pumps.two .side > .t { grid-column: span 2; padding: 3px 7px; }
+#pumps.two .phaseline { grid-column: span 6; font-size: 14px; padding: 3px 10px; }
+#pumps.two .t .k { font-size: 11.5px; }
+#pumps.two .t.big .v { font-size: 26px; }
+#pumps.two .t .v { font-size: 19px; }
+#pumps.two .t .s { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#pumps.two .notes { display: none; }
 </style>
 </head>
 <body>
 <div class="banner">BENCH / WATER ONLY — 환자 연결 금지 · NOT FOR PATIENT USE</div>
-<div class="titlebar"><b>AS50 TCI</b><span id="tVer" class="info"></span><span id="tMode" class="mode"></span><span id="tConn" class="conn"></span><span id="tPump" class="conn"></span><span id="tInfo" class="info"></span></div>
+<div class="titlebar"><b>AS50 TCI</b><span id="tVer" class="info"></span><span id="tMode" class="mode"></span><span id="tConn" class="conn"></span><span id="tPump" class="conn"></span><span id="tInfo" class="info"></span><button class="addp" id="addPump" style="display:none">＋ 펌프 2 연결</button></div>
 <div id="pumps"></div>
 <div class="toolbar" id="toolbar"></div>
 
@@ -150,6 +175,27 @@ table.h td, table.h th { padding: 3px 6px; border-bottom: 1px solid var(--line);
 </dialog>
 
 <!-- small value prompt (Ctrl+E/P/B/M/W) -->
+<!-- F9 / bottom-right button: BIS quick entry -->
+<dialog id="dlgBis">
+  <div class="dh"><span>BIS 기록 (F9)</span><span class="u" id="bisTime"></span></div>
+  <div class="db" style="min-width:360px">
+    <div style="display:flex;align-items:center;gap:14px"><input id="bisIn" type="number" min="0" max="100" step="1" inputmode="numeric" placeholder="0–100"><div class="u" id="bisCe" style="white-space:pre-line"></div></div>
+    <div class="hint" id="bisHint">모니터의 BIS 값을 넣고 Enter. 기록 순간의 모델 Cp·Ce·Target이 같이 저장되고 F12 표와 기록지 CSV에 나옵니다.</div>
+  </div>
+  <div class="df"><span class="err" id="bisErr"></span><button id="bisCancel">Cancel</button><button class="pri" id="bisOk">기록</button></div>
+</dialog>
+
+<!-- add pump 2 -->
+<dialog id="dlgAdd">
+  <div class="dh"><span>펌프 2 연결</span></div>
+  <div class="db" style="min-width:min(460px,92vw)">
+    <div id="addBody"></div>
+    <label style="display:flex;gap:8px;align-items:flex-start;margin-top:6px"><input type="checkbox" id="addWater" style="width:auto"><span>두 번째 펌프 주사기에도 <b>물만</b> 넣었고 사람에게 연결하지 않았습니다.</span></label>
+    <div class="hint">연결을 누르면 Pump2가 「연결 중」으로 나타납니다. 그 펌프에서 REMOTE CONTROL Y + LOCK을 누르면 연결됩니다. 약물은 기본값(레미펜타닐 Minto)이니 Pump2를 고른 뒤 F2에서 바꾸세요. 연결되는 동안 Pump1은 그대로 작동합니다. 연결을 끊으려면 Pump2 머리줄의 「연결 끊기」(정지 상태에서만).</div>
+  </div>
+  <div class="df"><span class="err" id="addErr"></span><button id="addCancel">Cancel</button><button class="pri" id="addOk">연결</button></div>
+</dialog>
+
 <dialog id="dlgVal">
   <div class="dh"><span id="valTitle"></span></div>
   <div class="db" style="min-width:340px">
@@ -265,8 +311,9 @@ function buildPumps() {
   $("pumps").innerHTML = D.pumps.map((p, i) => `
   <section class="pump" id="pump${i}">
     <div class="left">
-      <div class="phead" data-i="${i}"><span class="nm">Pump${i + 1}</span><span class="st" id="st${i}"></span><span class="conn" id="pc${i}"></span><span class="info" id="hd${i}"></span></div>
+      <div class="phead" data-i="${i}"><span class="nm">Pump${i + 1}</span><span class="st" id="st${i}"></span><span class="conn" id="pc${i}"></span><span class="info" id="hd${i}"></span>${i > 0 ? `<button class="rm" id="rm${i}" title="이 펌프 연결 끊기 (정지 상태에서만)">연결 끊기</button>` : ""}</div>
       <div class="faultbar" id="fb${i}"></div>
+      <div class="resbar" id="rb${i}"><span id="rbT${i}"></span><button id="rbB${i}" title="RESETMODE: 펌프에 남은 속도·VTBI·TVI 지우기 (Programmer's p.29)">펌프 초기화</button></div>
       <div class="chartbox conc"><div class="lg"><span><i class="sw" style="background:var(--cp)"></i>Plasma (Cp)</span><span><i class="sw" style="background:var(--ce)"></i>Effect site (Ce)</span><span><i class="sw" style="background:var(--tgt)"></i>Target</span><span><i class="sw" style="background:var(--awake)"></i>Ce_awake (가로줄)</span><span>점선: 지금 멈출 때 예측</span><span id="yu${i}"></span><span class="win" id="win${i}"></span></div><div class="cv"><canvas id="cc${i}"></canvas></div></div>
       <div class="chartbox rate"><div class="lg"><span><i class="sw" style="background:var(--rate)"></i>Pump rate (mL/h)</span></div><div class="cv"><canvas id="cr${i}"></canvas></div></div>
     </div>
@@ -282,11 +329,16 @@ function buildPumps() {
       <div class="t"><div class="k"><span>Ce_awake</span><span id="awU${i}"></span></div><div class="v" id="aw${i}">–</div><div class="s"></div></div>
       <div class="t"><div class="k"><span>Wake up</span><span>min</span></div><div class="v" id="wk${i}">–</div><div class="s">지금 멈출 때</div></div>
       <div class="t" id="capT${i}"><div class="k"><span>부피 상한까지</span><span>min</span></div><div class="v" id="cap${i}">–</div><div class="s" id="capS${i}"></div></div>
-      <div class="t"><div class="k"><span>Effect</span><span>PD</span></div><div class="v" id="ef${i}">–</div><div class="s">PD 모델 없음</div></div>
+      <div class="t" title="지금 펌프를 멈추면 농도(효과처 TCI는 Ce)가 지금 값에서 50%·70%·80% 떨어지는 데 걸리는 시간"><div class="k"><span>Decrement 50%</span><span id="dcU${i}">min</span></div><div class="v" id="dc${i}">–</div><div class="s" id="dcS${i}"></div></div>
       <div class="notes" id="nt${i}"></div>
     </div>
   </section>`).join("");
   document.querySelectorAll(".phead").forEach(h => h.onclick = () => setActive(+h.dataset.i));
+  $("pumps").classList.toggle("two", n > 1);
+  D.pumps.forEach((p, i) => {
+    $("rbB" + i).onclick = () => pumpReset(i);
+    if ($("rm" + i)) $("rm" + i).onclick = (e) => { e.stopPropagation(); removePump(i); };
+  });
   // slide the pointer (mouse, trackpad, finger) over a chart: crosshair + values at that time on both charts
   D.pumps.forEach((p, i) => ["cc", "cr"].forEach(id => {
     const cv = $(id + i);
@@ -323,15 +375,17 @@ function redrawPump(i) { const P = D && D.pumps[i]; if (P && P.state !== "connec
 
 const TOOLS = [
   [["F2", "🗂", "약물 정보", "f2"], ["F4", "⇄", "펌프 전환", "f4"]],
-  [["F5", "▶", "시작/재개", "start"], ["F6", "❚❚", "일시정지", "pause"], ["F7", "■", "정지", "stop"], ["F8", "↺", "리셋", "reset"]],
+  [["F5", "▶", "시작/재개", "start"], ["F6", "❚❚", "일시정지", "pause"], ["F7", "■", "정지", "stop"], ["F8", "↺", "리셋", "reset"], ["", "⟲", "펌프 초기화", "pumpreset"]],
   [["Ctrl+E", "Ce", "효과처 목표", "ce"], ["Ctrl+P", "Cp", "혈장 목표", "cp"], ["Ctrl+S", "⤿", "주사기 교체", "syr"], ["Ctrl+B", "⇣", "볼루스", "bolus"], ["Ctrl+M", "⤒", "Cp_max", "cpmax"], ["Ctrl+W", "☼", "Ce_awake", "awake"]],
   [["F11", "✎", "이벤트", "evt"], ["F12", "☰", "기록", "hist"]],
 ];
 function buildToolbar() {
   $("toolbar").innerHTML = TOOLS.map(g => `<div class="grp">${g.map(([k, ic, lb, act]) =>
     `<button class="tb" id="tb_${act}" title="${k} ${lb}" data-act="${act}"><span class="ic">${ic}</span><span class="ky">${k}</span><span class="lb">${lb}</span></button>`).join("")}</div>`).join("") +
-    `<div class="msgbox"><div id="msg">&nbsp;</div><div id="ticker"></div></div>`;
+    `<div class="msgbox"><div id="msg">&nbsp;</div><div id="ticker"></div></div>` +
+    `<button class="bisbtn" id="tb_bis" title="F9 BIS 기록 (펌프 2대면 두 기록지에 같이)"><span class="bk">BIS</span><span class="bv" id="bisLast">–</span><span class="bt"><span id="bisAge">기록 없음</span><span>F9 · 입력</span></span></button>`;
   document.querySelectorAll(".tb").forEach(b => b.onclick = () => act(b.dataset.act));
+  $("tb_bis").onclick = () => act("bis");
 }
 
 // ------------------------------------------------------------------ charts
@@ -372,7 +426,7 @@ function chart(cv, series, opt) {
   const X = (x) => L + (x - xmin) / (xmax - xmin || 1) * (w - L - R);
   const Y = (y) => T + (1 - y / ymax) * (h - T - B);
   g.strokeStyle = css("--line"); g.fillStyle = css("--muted"); g.lineWidth = 1; g.font = "11px sans-serif";
-  const ystep = niceStep(ymax / 4);
+  const ystep = niceStep(ymax / Math.max(1, Math.min(4, Math.floor((h - T - B) / 24))));   // fewer labels on short charts
   for (let y = 0; y <= ymax; y += ystep) { g.beginPath(); g.moveTo(L, Y(y)); g.lineTo(w - R, Y(y)); g.stroke(); g.fillText(+y.toFixed(3), 4, Y(y) + 4); }
   const xstep = niceStep((xmax - xmin) / 6);
   for (let x = Math.ceil(xmin / xstep) * xstep; x <= xmax + 1e-9; x += xstep) { g.fillText(+x.toFixed(1) + " min", X(x) - 14, h - 5); }
@@ -476,6 +530,12 @@ function render() {
   const A = D.pumps[active] || p0;
   const lastLog = (A.log || []).slice(-1)[0];
   $("ticker").textContent = lastLog ? `${A.name} ${lastLog.t.slice(11, 19)} ${lastLog.msg}` : "";
+  let lb = null;                          // latest BIS record of any pump
+  D.pumps.forEach(P => (P.events || []).forEach(e => { if (e.bis !== undefined && e.bis !== null && (!lb || e.t > lb.t)) lb = e; }));
+  $("bisLast").textContent = lb ? +lb.bis : "–";
+  const nowT = Date.parse((D.pumps.find(p => p.time) || {}).time) || Date.now();   // program clock (fast in --sim)
+  $("bisAge").textContent = lb ? `${lb.t.slice(11, 16)} · ${fmt(Math.max(0, nowT - Date.parse(lb.t)) / 60000, 0)}분 전` : "기록 없음";
+  $("addPump").style.display = D.pumps.length < (m.maxPumps || 2) ? "" : "none";
   updateTools();
 }
 function pumpComm(P) {           // [text, ok|warn|bad] for the pump's own replies
@@ -493,7 +553,11 @@ function renderPump(i, P) {
   const pc = pumpComm(P);
   $("pc" + i).textContent = pc[0]; $("pc" + i).className = "conn " + pc[1];
   if (st === "connecting") {
-    $("hd" + i).textContent = `${P.port} · REMOTE CONTROL Y + LOCK 대기`;
+    $("hd" + i).textContent = `${P.port} · ${P.setupError ? "연결 실패" : "REMOTE CONTROL Y + LOCK 대기"}`;
+    $("fb" + i).style.display = P.setupError ? "block" : "none";
+    $("fb" + i).className = "faultbar";
+    $("fb" + i).textContent = P.setupError ? `연결 실패: ${P.setupError}${i > 0 ? "  (「연결 끊기」로 빼고 다시 연결)" : ""}` : "";
+    $("rb" + i).style.display = "none";
     return;
   }
   const u = P.units, mu = P.massUnits, c = P.cfg;
@@ -524,7 +588,18 @@ function renderPump(i, P) {
   $("tdS" + i).textContent = `TVI ${P.pump.tvi === null ? "----" : fmt(P.pump.tvi)} / 모델 ${fmt(P.modelMl)} mL`;
   $("aw" + i).textContent = fmt(P.ceAwake); $("awU" + i).textContent = u;
   $("wk" + i).textContent = P.wakeMin === null ? (P.ce > P.ceAwake ? ">500" : "0.00") : fmt(P.wakeMin);
-  $("ef" + i).textContent = "–";
+  const dcm = (P.decrement || {}).min || [], dcp = (P.decrement || {}).pct || [50, 70, 80];
+  const fdc = (x) => x === null || x === undefined ? "–" : (x < 0 ? ">500" : fmt(x, 1));
+  $("dc" + i).textContent = fdc(dcm[0]);
+  $("dcS" + i).textContent = `${dcp[1]}% ${fdc(dcm[1])} · ${dcp[2]}% ${fdc(dcm[2])} min`;
+  $("dcU" + i).textContent = (P.decrement || {}).site === "plasma" ? "Cp" : "Ce";
+  const R = P.residual, showR = !!R && st === "idle" && !P.sinceStart;
+  $("rb" + i).style.display = showR ? "flex" : "none";
+  if (showR) {
+    const v = (x, u) => x === null || x === undefined ? "----" : `${+x} ${u}`;
+    const txt = `펌프에 이전 값이 남아 있습니다: TVI ${v(R.tvi, "mL")} · 속도 ${v(R.rate, "mL/h")} · VTBI ${v(R.vtbi, "mL")}`;
+    if ($("rbT" + i).textContent !== txt) $("rbT" + i).textContent = txt;
+  }
   $("cap" + i).textContent = P.minToCap === null ? "–" : fmt(P.minToCap, 1);
   $("capS" + i).textContent = `남은 ${fmt(P.volLeft, 1)} / ${P.pump.maxVolume} mL`;
   $("capT" + i).classList.toggle("alert", P.minToCap !== null && P.minToCap < 5 || P.volLeft < 2);
@@ -553,6 +628,8 @@ function updateTools() {
     ce: ready && st !== "fault", cp: ready && st !== "fault",
     syr: ready && !(st === "run" || st === "bolus"), bolus: ready && st !== "fault" && st !== "bolus",
     cpmax: ready, awake: ready, evt: ready, hist: true,
+    pumpreset: ready && (st === "idle" || st === "stop" || st === "pause"),
+    bis: D.pumps.some(p => p.ready),
   };
   for (const [k, v] of Object.entries(en)) { const b = $("tb_" + k); if (b) b.disabled = !v; }
 }
@@ -639,6 +716,8 @@ function act(a) {
       break;
     case "syr": openSyr(); break;
     case "evt": openEvt(); break;
+    case "bis": openBis(); break;
+    case "pumpreset": pumpReset(active); break;
     case "hist": openHist(); break;
   }
 }
@@ -823,6 +902,74 @@ $("evtOk").onclick = async () => {
 };
 $("evtCancel").onclick = () => $("dlgEvt").close();
 
+// ---- F9 / bottom-right: BIS quick entry, saved to every connected pump's record sheet
+function openBis() {
+  const ready = D.pumps.map((P, i) => [P, i]).filter(([P]) => P.ready && P.state !== "connecting");
+  $("bisTime").textContent = new Date().toLocaleString();
+  $("bisIn").value = ""; $("bisErr").textContent = "";
+  $("bisCe").textContent = ready.map(([P, i]) => `Pump${i + 1} ${P.drugName} Ce ${fmt(P.ce, 3)} ${P.units}`).join("\n");
+  $("bisHint").textContent = (ready.length > 1 ? "두 펌프의 기록지에 같이 남깁니다(각 펌프의 Ce와 함께). " : "") +
+    "모니터의 BIS 값을 넣고 Enter. 기록 순간의 모델 Cp·Ce·Target이 같이 저장되고 F12 표와 기록지 CSV에 나옵니다.";
+  $("dlgBis").showModal(); $("bisIn").focus();
+}
+$("bisOk").onclick = async () => {
+  const raw = $("bisIn").value.trim(), v = Number(raw);
+  if (raw === "" || $("bisIn").validity.badInput || !Number.isFinite(v) || v < 0 || v > 100) { $("bisErr").textContent = "BIS는 0–100 사이 숫자"; $("bisIn").focus(); return; }
+  const ready = D.pumps.map((P, i) => [P, i]).filter(([P]) => P.ready && P.state !== "connecting");
+  const res = await Promise.all(ready.map(([P, i]) => post("/api/event", {pump: i + 1, bis: v})));
+  const bad = res.map((j, k) => [j, ready[k][1]]).filter(([j]) => !j.ok);
+  if (bad.length) { $("bisErr").textContent = bad.map(([j, i]) => `Pump${i + 1}: ${j.msg}`).join(" · "); return; }
+  say(`BIS ${v} 기록 (${ready.map(([, i]) => "Pump" + (i + 1)).join(", ")})`);
+  $("dlgBis").close(); tick();
+};
+$("bisCancel").onclick = () => $("dlgBis").close();
+
+// ---- pump reset: clear what the pump kept (rate, VTBI, TVI) and start a new case
+function pumpReset(i) {
+  const P = D.pumps[i]; if (!P || !P.ready) return;
+  if (!(P.state === "idle" || P.state === "stop" || P.state === "pause")) { say(`Pump${i + 1}: 정지(F7) 상태에서만 초기화합니다`, true); return; }
+  const had = P.sinceStart > 0;
+  if (!confirm(`Pump${i + 1} 펌프 초기화\n\n펌프에 남은 주입 속도, VTBI(부피 한도), TVI 총량을 지우고(RESETMODE) MODE·주사기·TMR을 다시 설정합니다.` +
+      (had ? "\n지금 증례는 로그 파일에 남고, 그래프·이력은 새 증례로 시작합니다." : "") + "\n\n진행할까요?")) return;
+  say(`Pump${i + 1}: 펌프 초기화 중…`);
+  run("/api/pumpreset", {pump: i + 1});
+}
+
+// ---- add / remove pump 2
+let addPorts = [];
+async function openAdd() {
+  $("addErr").textContent = ""; $("addWater").checked = false; $("addBody").innerHTML = "포트 찾는 중…";
+  $("dlgAdd").showModal();
+  try {
+    const j = await (await fetch("/api/ports", {cache: "no-store"})).json();
+    if (j.sim) { addPorts = []; $("addBody").innerHTML = "시뮬레이션: 가상 펌프를 하나 더 붙입니다."; return; }
+    addPorts = j.ports;
+    const free = j.ports.filter(x => !x.inUse);
+    $("addBody").innerHTML = `<div>두 번째 펌프의 USB-RS232 어댑터를 고르세요.</div><div class="portlist">` +
+      (j.ports.length ? j.ports.map((x, k) => `<label><input type="radio" name="addport" value="${esc(x.port)}" ${x.inUse ? "disabled" : ""} ${!x.inUse && x === free[0] ? "checked" : ""}>${esc(x.port)}${x.inUse ? " (사용 중)" : ""}</label>`).join("") : "") +
+      `</div>` + (free.length ? "" : `<div class="err">빈 포트가 없습니다. 어댑터를 꽂은 뒤 다시 여세요.</div>`);
+  } catch (e) { $("addBody").textContent = "포트 목록을 못 읽었습니다"; }
+}
+$("addPump").onclick = () => openAdd();
+$("addCancel").onclick = () => $("dlgAdd").close();
+$("addOk").onclick = async () => {
+  if (!$("addWater").checked) { $("addErr").textContent = "물만 넣었는지 확인란을 체크하세요"; return; }
+  const r = document.querySelector('input[name="addport"]:checked');
+  if (!D.meta.sim && !r) { $("addErr").textContent = "포트를 고르세요"; return; }
+  const j = await post("/api/addpump", {port: r ? r.value : ""});
+  if (!j.ok) { $("addErr").textContent = j.msg; return; }
+  $("dlgAdd").close(); say(j.msg); tick();
+};
+async function removePump(i) {
+  const P = D.pumps[i]; if (!P) return;
+  if (!confirm(`Pump${i + 1} 연결을 끊을까요?\n펌프에 STOP을 보내고 이 펌프의 기록을 닫습니다. 펌프가 원격 모드면 10초 뒤 COMM TIMEOUT이 울리니 펌프에서 LOCK으로 원격을 푸세요.`)) return;
+  say(`Pump${i + 1} 연결 끊는 중…`);
+  const j = await post("/api/removepump", {pump: i + 1});
+  say(`Pump${i + 1}: ${j.msg}`, !j.ok);
+  if (j.ok && active >= D.pumps.length - 1) active = 0;
+  tick();
+}
+
 // ---- F12
 let histTab = "ev";
 function openHist() {
@@ -851,7 +998,7 @@ document.querySelectorAll("#dlgHist .tabs button").forEach(b => b.onclick = () =
 $("histClose").onclick = () => $("dlgHist").close();
 
 // ------------------------------------------------------------------ keys
-const KEYMAP = {F2: "f2", F4: "f4", F5: "start", F6: "pause", F7: "stop", F8: "reset", F11: "evt", F12: "hist"};
+const KEYMAP = {F2: "f2", F4: "f4", F5: "start", F6: "pause", F7: "stop", F8: "reset", F9: "bis", F11: "evt", F12: "hist"};
 const CTRLMAP = {e: "ce", p: "cp", s: "syr", b: "bolus", m: "cpmax", w: "awake"};
 document.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && anyOpen()) {

@@ -47,12 +47,15 @@ def encode_status(flags) -> str:
 class SimAS50:
     def __init__(self, maxrate="438", minrate=".2", reply_delay=0.15, reject_rate_change_running=False,
                  alarm_after=None, speed=1.0, clock=time.monotonic, idle_sticky=False, stop_lag=3.0,
-                 failsafe_after=None, prirate_gap=0.0):
+                 failsafe_after=None, prirate_gap=0.0, residual=False):
         self.flags = {"REMOTE"}
         self.v = {"DEV": "AS50,SIM", "SYRINGE": "-,--", "MODE": "---", "PRIRATE": "---", "PRIVTBI": "---",
                   "TMR": "60,1", "MAXRATE": maxrate, "MINRATE": minrate}
         self.tvi = None            # "----" until infusion starts
         self.vtbi_left = None
+        if residual:               # left programmed by an earlier session (the pump keeps it while powered)
+            self.v.update({"MODE": "1", "SYRINGE": "T,60", "PRIRATE": "48.5", "PRIVTBI": "37"})
+            self.tvi, self.vtbi_left = 12.3, 24.7
         self.reply_delay = reply_delay
         self.reject_running = reject_rate_change_running
         self.alarm_after = alarm_after
@@ -197,8 +200,23 @@ class SimAS50:
                     self.silence_bad += 1
                 self.silenced_until = self.clock() + 120.0
                 return "ACK"
-            if inner == "CLRTVI":
-                return "REJECT07"
+            if inner == "CLRTVI":                   # Programmer's p.22; REJECT07 before any infusion (p.34)
+                if self.tvi is None:
+                    return "REJECT07"
+                self.tvi = 0.0
+                return "ACK"
+            if inner == "RESETMODE":                # p.29: Standby only, program and totals discarded
+                if "RUNNING" in self.flags or self.clock() < self.run_shadow_until:
+                    return "REJECT16"
+                if self.v["MODE"] == "---":
+                    return "REJECT06"
+                self.v.update({"MODE": "---", "SYRINGE": "-,--", "PRIRATE": "---", "PRIVTBI": "---"})
+                self.tvi, self.vtbi_left = None, None
+                # all status bits reset except MOUNT, BATTLOW, BATTERY, REMOTE, BATTFAIL, BARREL, FLANGE,
+                # PLUNGER (App. B note)
+                self.flags &= {"MOUNT", "BATTLOW", "BATTERY", "REMOTE", "BATTFAIL", "BARREL", "FLANGE", "PLUNGER"}
+                self.idle_tone = False
+                return "ACK"
             if "=" in inner:
                 k, val = inner.split("=", 1)
                 if k == "PRIRATE":

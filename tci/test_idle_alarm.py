@@ -10,6 +10,8 @@ Fail-safe (bench ERROR M016015): when the pump goes silent mid-infusion, the mod
 infusion from its last answer (no phantom volume, Cp stops rising) and a FAULT follows.
 Delivery: a pump that loses about 1 s of flow per rate change (bench 2026-12-04 12:55, TVI 8% short)
 must not leave the model ahead of TVI; the model follows TVI and DELIVERY_MISMATCH does not appear.
+Pump reset: values the pump kept from an earlier session (rate, VTBI, TVI) are reported at start-up and
+cleared with RESETMODE (Programmer's p.29); refused while TCI runs; decrement times are reported.
 """
 import argparse
 import io
@@ -50,10 +52,10 @@ def cfg(max_volume=20.0):
 
 
 def run(script, sticky=False, silence=True, alarm_after=None, max_volume=20.0, label="", stop_lag=3.0,
-        failsafe_after=None, prirate_gap=0.0):
+        failsafe_after=None, prirate_gap=0.0, residual=False):
     clock = T.Clock(SPEED)
     sim = SimAS50(reply_delay=0.15 / SPEED, clock=clock.mono, idle_sticky=sticky, alarm_after=alarm_after,
-                  stop_lag=stop_lag, failsafe_after=failsafe_after, prirate_gap=prirate_gap)
+                  stop_lag=stop_lag, failsafe_after=failsafe_after, prirate_gap=prirate_gap, residual=residual)
     a = make_args(idle_silence=silence, max_volume=max_volume)
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
@@ -64,14 +66,18 @@ def run(script, sticky=False, silence=True, alarm_after=None, max_volume=20.0, l
         while not c.ready:
             time.sleep(0.01)
         marks = []
+        c.test_results = []
+        c.test_residual0 = c.residual
         for step in script:
             kind, arg, wait_s = step
             if kind is not None:
                 ok, msg = c.request(kind, *arg)
+                c.test_results.append((kind, ok, msg))
             sil0, tone0 = sim.n_silence, sim.idle_tone_s
             time.sleep(wait_s / SPEED)
             marks.append((kind, arg, wait_s, round(sim.idle_tone_s - tone0, 2), sim.n_silence - sil0,
                           "RUNNING" in sim.flags, c.fault))
+        c.test_snap = c.snapshot(full=False)
         c.request("quit")
         th.join(5)
     log = out.getvalue()
@@ -149,6 +155,25 @@ def main():
     assert cmd - tvi > 0.3, "the sim should lose volume with the flow gap"
     assert abs(mod - tvi) < 0.15, "model does not follow TVI"
     assert "DELIVERY_MISMATCH" not in log_d, "DELIVERY_MISMATCH still raised"
+
+    # 7) pump reset: leftovers from an earlier session, cleared with RESETMODE; refused while running
+    s_r, c_r, log_r = run([("pumpreset", (), 5), ("target", (3.0, "effect"), 120), ("pumpreset", (), 5),
+                           ("stop", (), 20), ("pumpreset", (), 10)], residual=True, max_volume=40.0,
+                          label="pump reset (leftover rate 48.5, VTBI 37, TVI 12.3)")
+    print(f"   kept at start-up {c_r.test_residual0}; results {[(k, ok) for k, ok, _ in c_r.test_results]}")
+    r = dict(c_r.test_residual0 or {})
+    assert r.get("tvi") == 12.3 and r.get("rate") == 48.5 and r.get("vtbi") == 37.0, r
+    oks = [ok for k, ok, _ in c_r.test_results if k == "pumpreset"]
+    assert oks == [True, False, True], c_r.test_results
+    assert c_r.residual is None and c_r.fault is None, (c_r.residual, c_r.fault)
+    assert s_r.tvi is None and s_r.v["PRIVTBI"] == "---" and s_r.v["MODE"] == "1", (s_r.tvi, s_r.v)
+    assert "pump reset (RESETMODE)" in log_r and log_r.count("new case") >= 2
+    print(f"   decrement (min) {c_r.test_snap['decrement']}")
+
+    s_t, c_t, _ = run([("target", (3.0, "effect"), 300)], label="decrement times while running")
+    dm = c_t.test_snap["decrement"]["min"]
+    print(f"   decrement 50/70/80 % after 5 min at Ce 3: {[round(x, 2) for x in dm]} min")
+    assert all(x is not None and x > 0 for x in dm) and dm[0] < dm[1] < dm[2], dm
     print("ALL IDLE CHECKS OK")
 
 

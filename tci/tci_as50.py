@@ -36,8 +36,8 @@ What it does
     turns this off.
   * Optional local limits, applied after the API answer and only ever lowering
     the rate: Cp_max (plasma ceiling, Ctrl+M).
-  * One or two AS50s (--port2, or --pumps 2 with --sim), each with its own
-    drug, model, syringe, target and log.
+  * One or two AS50s (--port2, --pumps 2 with --sim, or "+ pump 2" on the status
+    screen while running), each with its own drug, model, syringe, target and log.
 
 Status screen http://127.0.0.1:8765/ (localhost only), laid out like a TCI
 workstation, with keys:
@@ -74,6 +74,7 @@ import argparse
 import copy
 import csv
 import datetime
+import glob
 import json
 import math
 import os
@@ -96,7 +97,7 @@ import tci_pk as P                              # noqa: E402
 from as50 import (ALARM_FLAGS, TONE_FLAGS, AS50Error, AS50Reject, AS50Timeout,  # noqa: E402
                   decode_status, fmt_rate)
 
-__version__ = "0.4.0"                          # see ../CHANGELOG.md
+__version__ = "0.5.0"                          # see ../CHANGELOG.md
 BANNER = "BENCH / WATER ONLY - NOT FOR PATIENT USE"
 EVENT_FIELDS = ("type", "sign", "drug", "amount", "unit", "text", "bis")   # F11 record (bis: typed by hand)
 
@@ -126,6 +127,8 @@ START_SETTLE_S = 3.0                # RUNNING may be missing this long after PRI
 # up OR serial communication overrun", Service Manual §6.4 p.6-9); the pump then stops talking
 # (Programmer's p.19). Suspected trigger: message load, so poll every 2 s (STATUS + TVI) with a
 # quiet gap between messages (as50.AS50.min_gap). TMR=10,2 still gets a message well within 10 s.
+MAX_PUMPS = 2                       # AS50s driven at once (one serial adapter each)
+DECREMENT_PCTS = (50, 70, 80)       # decrement times shown on the status screen, % fall from now
 POLL_S = 2.0
 # If the pump has not answered for this long while it should be running, the model (screen, CSV,
 # volume) counts no infusion from the last answer: a pump in fail-safe has stopped its motor.
@@ -272,11 +275,11 @@ def history_ml(history, t):
     return ml
 
 
-def make_tracer(port):
+def make_tracer(port, tag=""):
     """Serial trace: one line per message to/from the pump (logs/serial_<time>.log), so the last
     exchange before a fail-safe (e.g. ERROR M016015) can be read afterwards."""
     os.makedirs(os.path.join(HERE, "logs"), exist_ok=True)
-    path = os.path.join(HERE, "logs", time.strftime("serial_%Y%m%d_%H%M%S.log"))
+    path = os.path.join(HERE, "logs", time.strftime("serial_%Y%m%d_%H%M%S") + (f"_{tag}" if tag else "") + ".log")
     f = open(path, "a", buffering=1, encoding="utf-8")
     f.write(f"# AS50 serial trace, port {port}; times are local ({TZ_LABEL}), internet-time corrected by "
             f"{CLOCK_OFFSET:+.3f} s\n")
@@ -398,6 +401,8 @@ class Controller:
         self.n_req = 0
         self.quit = False
         self.ready = False            # setup_pump done, control loop running
+        self.setup_error = None       # set-up failed (pump 2 added from the screen): shown, removable
+        self.residual = None          # values the pump kept from an earlier session (reset button)
         self.hard_max_volume = args.max_volume
 
         self.cfg = normalize_config(cfg, self.hard_max_volume, args.backend)
@@ -576,6 +581,8 @@ class Controller:
         t0 = time.monotonic()
         hint = -1e9
         while True:
+            if self.quit:
+                raise SystemExit("connection cancelled on the status screen")
             st = d.status()
             if "REMOTE" in st:
                 break
@@ -616,11 +623,86 @@ class Controller:
             pass                                   # REJECT06/07: already stopped
         self.tvi0 = self._read_tvi_raw()
         self.say(f"pump: TVI baseline {self.tvi0 if self.tvi0 is not None else '----'}")
+        # what the pump kept from an earlier session (it keeps the program and totals while powered,
+        # also across a reconnect): shown with a reset button (RESETMODE, Programmer's p.29)
+        vals = self._pump_values()
+        if (vals["tvi"] or 0) > 0 or (vals["rate"] or 0) > 0 or (vals["vtbi"] or 0) > 0:
+            self.residual = vals
+            self.say(f"pump: kept from before: TVI {self._v(vals['tvi'])} mL, rate {self._v(vals['rate'])} mL/hr, "
+                     f"VTBI {self._v(vals['vtbi'])} mL (pump reset button clears them)")
         # TMR last, right before the control loop starts polling: at x10 in --sim the pump's
         # 10 s silence limit is 1 s of real time, and one dry run (2026-12-04) faulted with
         # COMMTIMEOUT when TMR was set earlier in the start-up.
         d.command("TMR", "10,2")
         self.say("pump: TMR=10,2 (pump stops itself after 10 s without messages)")
+
+    @staticmethod
+    def _num_or_none(txt):
+        try:
+            return float(str(txt).strip())
+        except (TypeError, ValueError):
+            return None                            # "---" / "----": not programmed / no total
+
+    @staticmethod
+    def _v(x):
+        return "----" if x is None else f"{x:g}"
+
+    def _pump_values(self):
+        """TVI, PRIRATE and PRIVTBI as the pump holds them (queries: Programmer's p.27, TVI p.33)."""
+        out = {}
+        for k, q in (("tvi", "TVI"), ("rate", "PRIRATE"), ("vtbi", "PRIVTBI")):
+            try:
+                out[k] = self._num_or_none(self.dev.query(q))
+            except AS50Reject:
+                out[k] = None
+        return out
+
+    def pump_reset(self):
+        """Clear what the pump kept (rate, VTBI, TVI total) with RESETMODE, then program it again as at
+        start-up and begin a new case. RESETMODE is accepted in Standby only and discards all program
+        parameters and totals (Programmer's p.29; REJECT16 while running, REJECT06 if no mode, p.38)."""
+        if self.fault:
+            return False, "FAULT 상태입니다. 원인 확인 후 F8로 해제한 뒤 초기화하세요"
+        if self.bolus or (self.target not in (None, 0.0) and not self.paused):
+            return False, "TCI 작동 중입니다. F7로 정지한 뒤 초기화하세요"
+        d = self.dev
+        if self.running or "RUNNING" in self.flags:
+            self.stop_pump("pump reset")
+        self._wait_stopped()
+        if "RUNNING" in d.status():
+            return False, "펌프가 아직 RUNNING입니다. 몇 초 뒤 다시 누르세요"
+        before = self._pump_values()
+        try:
+            d.command("RESETMODE")
+            how = "RESETMODE"
+        except AS50Reject as e:
+            if e.code != "06":                     # 06: no mode selected, nothing programmed yet
+                return False, f"펌프가 RESETMODE를 거부했습니다 ({e})"
+            how = "no mode selected"
+        try:
+            d.command("MODE", "1")
+            d.command("SYRINGE", self.cfg["syringe"])
+        except AS50Reject as e:
+            raise Fault(f"after pump reset the pump refused MODE=1/SYRINGE={self.cfg['syringe']} ({e}); "
+                        "check the mounted syringe, then restart the program")
+        self._read_limits()
+        after = self._pump_values()
+        if (after["tvi"] or 0) > 0:                # totals should be gone; try the TOTAL clear as well
+            try:
+                d.command("CLRTVI")                # Programmer's p.22 (REJECT07 before any infusion, p.34)
+            except AS50Reject:
+                pass
+            after = self._pump_values()
+        d.command("TMR", "10,2")                   # keep the 10 s self-stop whatever RESETMODE did to it
+        self.residual = None
+        self.new_case()
+        self.say(f"pump reset ({how}): TVI {self._v(before['tvi'])} -> {self._v(after['tvi'])} mL, "
+                 f"rate {self._v(before['rate'])} -> {self._v(after['rate'])} mL/hr, "
+                 f"VTBI {self._v(before['vtbi'])} -> {self._v(after['vtbi'])} mL; MODE=1 SYRINGE={self.cfg['syringe']} "
+                 f"TMR=10,2 sent again; new case")
+        left = (after["tvi"] or 0) > 0
+        return (not left), (f"펌프 초기화: TVI {self._v(before['tvi'])} → {self._v(after['tvi'])} mL, 속도·VTBI 지움, 새 증례"
+                            + (" (TVI가 남았습니다: 펌프에서 직접 지우세요)" if left else ""))
 
     def _read_tvi_raw(self):
         txt = self.dev.query("TVI").strip()
@@ -1217,6 +1299,8 @@ class Controller:
         if kind == "event":
             self._event_log(cmd[1])
             return True, "기록함"
+        if kind == "pumpreset":
+            return self.pump_reset()
         if kind == "quit":
             self.quit = True
             return True, ""
@@ -1333,6 +1417,7 @@ class Controller:
         t = self.clock.now()
         if self.t_start is None:
             return {"index": self.index, "name": self.name, "ready": False, "port": self.port_label,
+                    "setupError": self.setup_error,
                     "cfg": self.cfg, "model": model_summary(self.K), "drug": self.drug, "units": self.tunits,
                     "massUnits": self.mass, "state": "connecting", "log": list(self.logbuf[-60:])}
         S, H = self.model_state(t)
@@ -1352,6 +1437,17 @@ class Controller:
             wake = None if beyond or wsec is None else wsec / 60.0
         except Exception:  # noqa: BLE001
             wake = None
+        dec = []                                   # time for C at the TCI site to fall by 50/70/80 % if stopped now
+        c0 = sum(S["e"]) if wake_site == "effect" else sum(S["p"])
+        for pct in DECREMENT_PCTS:
+            try:
+                if c0 <= 1e-9:
+                    dec.append(None)
+                    continue
+                dsec, beyond = E.decrement(S, self.K, wake_site, c0 * (1 - pct / 100.0))
+                dec.append(-1 if beyond or dsec is None else dsec / 60.0)
+            except Exception:  # noqa: BLE001
+                dec.append(None)
         vol = max(self.tvi or 0.0, model_ml)
         left = self.max_volume - vol
         to_cap = left / self.cmd_rate * 60.0 if self.cmd_rate > 0 else None
@@ -1374,7 +1470,8 @@ class Controller:
                      "maxRate": self.maxrate, "minRate": self.minrate, "maxVolume": self.max_volume,
                      "hardMaxVolume": self.hard_max_volume, "syringe": self.cfg["syringe"]},
             "cp": cp, "ce": ce, "modelMl": model_ml, "cmdMl": self.commanded_ml(t), "dose": dose, "infRate": inf_rate, "infRateUnits": inf_units,
-            "ceAwake": self.ce_awake, "wakeMin": wake, "cpMax": self.cp_max, "cpMaxLimited": self.cpmax_limited,
+            "ceAwake": self.ce_awake, "wakeMin": wake,
+            "decrement": {"site": wake_site, "pct": list(DECREMENT_PCTS), "min": dec}, "residual": self.residual, "cpMax": self.cp_max, "cpMaxLimited": self.cpmax_limited,
             "volLeft": left, "minToCap": to_cap,
             "syringeLeft": syr_left,
             "minToEmpty": syr_left / self.cmd_rate * 60.0 if (syr_left is not None and self.cmd_rate > 0) else None,
@@ -1544,8 +1641,10 @@ def stdin_reader(con: Console):
                 con.active = int(w[1]) - 1
                 print(f"active pump: {con.active + 1}", flush=True)
             elif c in ("q", "quit", "exit"):
-                for x in con.ctls:
+                for x in list(con.ctls):
                     x.cmdq.put(("quit",))
+                    if not x.ready:
+                        x.quit = True              # a pump still waiting for REMOTE
                 return
             elif c in ("s", "status"):
                 ctl.cmdq.put(("detail",))
@@ -1565,11 +1664,12 @@ def _f(x):
 def make_handler(app, token: str):
     page = open(os.path.join(HERE, "status.html"), encoding="utf-8").read().replace("__TOKEN__", token)
     ctls, a, con = app["ctls"], app["args"], app["console"]
+    add_pump, remove_pump = app["add_pump"], app["remove_pump"]
 
     def meta():
         models = [{"key": k, "drug": v[0], "group": v[2], "label": v[3]} for k, v in P.MODELS.items()]
         return {"banner": BANNER, "version": __version__, "sim": bool(a.sim), "speed": a.speed, "backend": a.backend,
-                "interval": a.interval, "latency": a.latency, "nPumps": len(ctls), "active": con.active,
+                "interval": a.interval, "latency": a.latency, "nPumps": len(ctls), "maxPumps": MAX_PUMPS, "active": con.active,
                 "models": models, "drugs": DRUG_NAMES,
                 "units": {d: P.base_units(d)[1] for d in DRUG_NAMES},
                 "massUnits": {d: P.base_units(d)[0] for d in DRUG_NAMES},
@@ -1622,6 +1722,12 @@ def make_handler(app, token: str):
                                + [f"{e[k]:g}" if isinstance(e.get(k), float) else e.get(k, "") for k in cols[2:]])
                 self._send(200, ("\ufeff" + buf.getvalue()).encode("utf-8"), "text/csv",
                            {"Content-Disposition": f'attachment; filename="{os.path.basename(c.log_path)}_events.csv"'})
+            elif u.path == "/api/ports":              # serial adapters for adding pump 2
+                used = {c.port_label for c in ctls}
+                found = sorted(set(glob.glob("/dev/cu.usbserial*") + glob.glob("/dev/cu.usbmodem*")
+                                   + glob.glob("/dev/cu.PL2303*")))
+                self._json(200, {"sim": bool(a.sim), "n": len(ctls), "max": MAX_PUMPS,
+                                 "ports": [{"port": x, "inUse": x in used} for x in found]})
             elif u.path == "/api/csv":
                 try:
                     c = ctls[int(q.get("pump", ["1"])[0]) - 1]
@@ -1645,6 +1751,10 @@ def make_handler(app, token: str):
                 self._send(400, '{"error":"json"}')
                 return
             path = self.path
+            if path == "/api/addpump":
+                ok, msg = add_pump(str(body.get("port") or ""))
+                self._json(200 if ok else 409, {"ok": ok, "msg": msg})
+                return
             try:
                 idx = int(body.get("pump", con.active + 1)) - 1
                 c = ctls[idx]
@@ -1660,12 +1770,18 @@ def make_handler(app, token: str):
                     con.active = idx
                     self._json(200, {"ok": True, "msg": f"Pump{idx + 1} 선택"})
                     return
+                if path == "/api/removepump":
+                    ok, msg = remove_pump(idx)
+                    self._json(200 if ok else 409, {"ok": ok, "msg": msg})
+                    return
                 if path in ("/api/target", "/api/preset"):
                     v = float(body["value"])
                     site = body.get("site") if body.get("site") in ("plasma", "effect") else None
                     ok, msg = c.request("target" if path == "/api/target" else "preset", v, site)
                 elif path in ("/api/stop", "/api/reset", "/api/start", "/api/pause"):
                     ok, msg = c.request(path.rsplit("/", 1)[1])
+                elif path == "/api/pumpreset":
+                    ok, msg = c.request("pumpreset", timeout=30.0)
                 elif path == "/api/bolus":
                     ok, msg = c.request("bolus", float(body["dose"]))
                 elif path == "/api/cpmax":
@@ -1751,6 +1867,8 @@ def main():
                     help="sim: seconds of no flow after each rate change while running (bench: about 1 s)")
     ap.add_argument("--sim-stop-lag", type=float, default=3.0,
                     help="sim: seconds STATUS keeps RUNNING after STOP (bench 2026-12-04: 2-4 s)")
+    ap.add_argument("--sim-residual", action="store_true",
+                    help="sim: the pump starts with a rate, VTBI and TVI left from an earlier session")
     ap.add_argument("--sim-idle-sticky", action="store_true",
                     help="sim: IDLE status bit stays set after a restart (reset only by a keypress, App. B)")
     ap.add_argument("--yes", action="store_true", help="skip the WATER ONLY confirmation")
@@ -1783,15 +1901,18 @@ def main():
             clock_note += f"; the Mac clock matches internet time ({src}, {off * 1000:+.0f} ms)"
     print(f"   clock: {clock_note}", flush=True)
     clock = Clock(a.speed)
+
+    def sim_dev():
+        from sim_as50 import SimAS50
+        return SimAS50(reply_delay=0.15 / a.speed, reject_rate_change_running=a.sim_reject_running,
+                       alarm_after=a.sim_alarm_after, idle_sticky=a.sim_idle_sticky,
+                       stop_lag=a.sim_stop_lag, failsafe_after=a.sim_failsafe_after,
+                       prirate_gap=a.sim_prirate_gap, residual=a.sim_residual, clock=clock.mono)
+
     devs, labels = [], []
     if a.sim:
-        from sim_as50 import SimAS50
         for _ in range(a.n_pumps):
-            devs.append(SimAS50(reply_delay=0.15 / a.speed, reject_rate_change_running=a.sim_reject_running,
-                                alarm_after=a.sim_alarm_after, idle_sticky=a.sim_idle_sticky,
-                                stop_lag=a.sim_stop_lag, failsafe_after=a.sim_failsafe_after,
-                                prirate_gap=a.sim_prirate_gap,
-                                clock=clock.mono))
+            devs.append(sim_dev())
             labels.append(f"SIM x{a.speed:g}")
     else:
         from as50 import AS50
@@ -1804,8 +1925,15 @@ def main():
         devs.append(AS50(a.port, log=tracer))
         labels.append(a.port)
         if a.port2:
-            devs.append(AS50(a.port2, log=make_tracer(a.port2) if a.trace else None))
+            devs.append(AS50(a.port2, log=make_tracer(a.port2, "p2") if a.trace else None))
             labels.append(a.port2)
+
+    def intro(c):
+        c.say(f"clock: {clock_note}")
+        c.say(f"model {c.K['label']}: {c.K['reference']}")
+        c.say(f"patient {a.weight:g} kg {a.height:g} cm {a.age:g} y {a.sex}; syringe {c.infusate['concentration']:g} "
+              f"{c.mass}/mL; backend {a.backend}; interval {a.interval:g} s latency {a.latency:g} s; "
+              f"cap {c.max_volume:g} mL")
 
     try:
         ctls = [Controller(a, devs[0], clock, 1, cfg_for(a.model, a.conc), labels[0])]
@@ -1814,39 +1942,115 @@ def main():
     except ConfigError as e:
         raise SystemExit(f"configuration: {e}")
     for c in ctls:
-        c.say(f"clock: {clock_note}")
-        c.say(f"model {c.K['label']}: {c.K['reference']}")
-        c.say(f"patient {a.weight:g} kg {a.height:g} cm {a.age:g} y {a.sex}; syringe {c.infusate['concentration']:g} "
-              f"{c.mass}/mL; backend {a.backend}; interval {a.interval:g} s latency {a.latency:g} s; "
-              f"cap {c.max_volume:g} mL")
+        intro(c)
     con = Console(ctls)
+    threads = []
+    pump_lock = threading.Lock()
+
+    def pump_body(c, initial_target):
+        """Pump 2 (and any pump added on the screen): set-up waits for REMOTE in its own thread, so
+        pump 1 keeps running; a failed set-up stays on the screen with its reason until removed."""
+        try:
+            c.setup_pump()
+        except BaseException as e:  # noqa: BLE001 - SystemExit from set-up, serial errors
+            c.setup_error = str(e) or e.__class__.__name__
+            c.say(f"set-up stopped: {c.setup_error}", "fault")
+            return
+        c.run(initial_target=initial_target)
+
+    def start_thread(c, initial_target, setup_here):
+        th = threading.Thread(target=c.run if setup_here else pump_body,
+                              args=() if setup_here else (c, initial_target),
+                              kwargs={"initial_target": initial_target} if setup_here else {},
+                              daemon=True, name=c.name)
+        c.thread = th
+        th.start()
+        threads.append(th)
+
+    def add_pump(port):
+        with pump_lock:
+            if len(ctls) >= MAX_PUMPS:
+                return False, f"펌프는 최대 {MAX_PUMPS}대입니다"
+            if a.sim:
+                dev, label = sim_dev(), f"SIM x{a.speed:g}"
+            else:
+                if not port:
+                    return False, "연결할 시리얼 포트를 고르세요"
+                if any(c.port_label == port for c in ctls):
+                    return False, f"{port}는 이미 쓰고 있습니다"
+                from as50 import AS50
+                try:
+                    dev = AS50(port, log=make_tracer(port, f"p{len(ctls) + 1}") if a.trace else None)
+                except Exception as e:  # noqa: BLE001
+                    return False, f"{port}를 열 수 없습니다 ({e})"
+                label = port
+            try:
+                c = Controller(a, dev, clock, len(ctls) + 1, cfg_for(a.model2, a.conc2), label)
+            except ConfigError as e:
+                dev.close()
+                return False, f"설정 오류: {e}"
+            ctls.append(c)
+            a.n_pumps = len(ctls)
+            intro(c)
+            c.say(f"{c.name} added on the status screen ({label}); waiting for REMOTE CONTROL Y + LOCK")
+            start_thread(c, None, False)
+        return True, f"{c.name} 연결 중 ({label}). 그 펌프에서 REMOTE CONTROL Y + LOCK을 누른 뒤 F2로 약물·모델을 정하세요"
+
+    def remove_pump(idx):
+        with pump_lock:
+            if idx == 0 or idx != len(ctls) - 1:
+                return False, "Pump1은 뺄 수 없습니다 (프로그램 종료는 터미널에서 q)"
+            c = ctls[idx]
+            if c.ready and (c.running or "RUNNING" in c.flags or c.bolus
+                            or (c.target not in (None, 0.0) and not c.paused)):
+                return False, f"{c.name}가 작동 중입니다. F7로 정지한 뒤 연결을 끊으세요"
+            if c.ready:
+                c.cmdq.put(("quit",))              # control loop ends with STOP and closes its logs
+            c.quit = True                          # also cancels a set-up still waiting for REMOTE
+            th = getattr(c, "thread", None)
+            if th is not None:
+                th.join(15)
+                if th.is_alive():
+                    return False, f"{c.name} 종료를 기다리는 중입니다. 잠시 뒤 다시 누르세요"
+            try:
+                c.dev.close()
+            except Exception:  # noqa: BLE001
+                pass
+            ctls.remove(c)
+            if th in threads:
+                threads.remove(th)
+            a.n_pumps = len(ctls)
+            if con.active >= len(ctls):
+                con.active = 0
+        return True, (f"{c.name} 연결을 끊었습니다. 펌프가 아직 원격 모드면 10초 뒤 COMM TIMEOUT이 울립니다"
+                      " (정상, 펌프에서 LOCK으로 원격 해제)" if not a.sim else f"{c.name} 제거")
+
     # The status screen starts before the pumps are set up, so nothing slow sits between
     # TMR=10,2 and the first poll of the control loop.
     if not a.no_http:
         token = secrets.token_hex(12)
         srv = ThreadingHTTPServer(("127.0.0.1", a.http_port),
-                                  make_handler({"ctls": ctls, "args": a, "console": con}, token))
+                                  make_handler({"ctls": ctls, "args": a, "console": con,
+                                                "add_pump": add_pump, "remove_pump": remove_pump}, token))
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         print(f"   status screen: http://127.0.0.1:{a.http_port}/", flush=True)
-    threads = []
-    for c in ctls:
-        c.setup_pump()
-        th = threading.Thread(target=c.run, kwargs={"initial_target": a.target}, daemon=True, name=c.name)
-        th.start()
-        threads.append(th)
+    ctls[0].setup_pump()                           # pump 1: a failed set-up ends the program, as before
+    start_thread(ctls[0], a.target, True)
+    for c in ctls[1:]:
+        start_thread(c, a.target, False)
     if not a.no_stdin:
         threading.Thread(target=stdin_reader, args=(con,), daemon=True).start()
         print("commands: t <value> [plasma|effect] | start | pause | stop | reset | bolus <dose> | p <1|2> | s | q",
               flush=True)
     try:
-        while any(th.is_alive() for th in threads):
-            for th in threads:
+        while ctls[0].thread.is_alive() or any(th.is_alive() for th in list(threads)):
+            for th in list(threads):
                 th.join(0.5)
     except KeyboardInterrupt:
         print("Ctrl-C: stopping", flush=True)
-        for c in ctls:
+        for c in list(ctls):
             c.quit = True
-        for th in threads:
+        for th in list(threads):
             th.join(15)
 
 
