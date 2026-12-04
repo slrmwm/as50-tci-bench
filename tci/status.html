@@ -1,0 +1,790 @@
+<!doctype html>
+<!-- AS50 TCI status screen. Layout and shortcut structure adapted from Asan Pump 2.1.5 as an
+     interface reference only: no Asan Pump code, images or settings files are used (../NOTICE.md). -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AS50 TCI Monitor</title>
+<style>
+:root {
+  --bg: #eef1f5; --panel: #ffffff; --ink: #1d2330; --muted: #667085; --line: #dfe3ea; --chart: #fbfcfd;
+  --cp: #2f6fde; --ce: #d6453d; --tgt: #1d2330; --rate: #1f9d6b; --tvi: #8a5cf6; --model: #c48a12; --ev: #8a5cf6; --awake: #b7791f;
+  --accent: #2f6fde; --warn-bg: #fff4d6; --warn-ink: #7a5300; --bad-bg: #fde3e1; --bad-ink: #9b1c13; --ok: #1f9d6b;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101318; --panel: #191d25; --ink: #e8ebf1; --muted: #98a2b3; --line: #2b313c; --chart: #14171d;
+    --cp: #6ea0ff; --ce: #ff7a70; --tgt: #e8ebf1; --rate: #4fd1a1; --tvi: #b39bff; --model: #f0b84a; --ev: #b39bff; --awake: #f0b84a;
+    --accent: #6ea0ff; --warn-bg: #3b2f10; --warn-ink: #ffd879; --bad-bg: #44191a; --bad-ink: #ffb4ad;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.35 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", sans-serif; display: flex; flex-direction: column; }
+.banner { background: #b42318; color: #fff; text-align: center; font-weight: 700; letter-spacing: .06em; padding: 4px 12px; font-size: 12px; }
+.titlebar { display: flex; gap: 14px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+.titlebar b { font-size: 16px; }
+.mode { padding: 3px 12px; border-radius: 999px; font-weight: 750; font-size: 14px; letter-spacing: .02em; }
+.mode.real { background: #b42318; color: #fff; }
+.mode.sim { background: var(--warn-bg); color: var(--warn-ink); border: 1px solid #d9a400; }
+.conn { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-weight: 650; font-size: 13px; border: 1px solid var(--line); background: var(--bg); }
+.conn::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.conn.ok { color: #0b7a4b; } .conn.warn { color: var(--warn-ink); background: var(--warn-bg); border-color: transparent; }
+.conn.bad { color: var(--bad-ink); background: var(--bad-bg); border-color: #b42318; }
+@media (prefers-color-scheme: dark) { .conn.ok { color: #6fdcaa; } }
+.titlebar .info { color: var(--muted); font-size: 13px; }
+.titlebar .chip { padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+.titlebar .chip.sim { color: var(--warn-ink); background: var(--warn-bg); border-color: transparent; }
+#pumps { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px; overflow: auto; }
+.pump { flex: 1 0 auto; min-height: 440px; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 8px; border: 2px solid transparent; border-radius: 12px; padding: 4px; }
+.pump.active { border-color: var(--accent); }
+.pump .left { display: flex; flex-direction: column; min-width: 0; gap: 6px; }
+.phead { display: flex; gap: 10px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; flex-wrap: wrap; cursor: pointer; }
+.phead .nm { font-weight: 700; }
+.phead .st { padding: 1px 8px; border-radius: 999px; font-weight: 650; font-size: 12px; background: var(--bg); }
+.st.run, .st.bolus { background: #d9f3e8; color: #0b6b45; } .st.pause { background: var(--warn-bg); color: var(--warn-ink); }
+.st.fault { background: var(--bad-bg); color: var(--bad-ink); } .st.stop { background: var(--bg); }
+@media (prefers-color-scheme: dark) { .st.run, .st.bolus { background: #12382a; color: #7ee2b7; } }
+.phead .info { color: var(--muted); font-size: 13px; }
+.faultbar { display: none; background: var(--bad-bg); color: var(--bad-ink); border: 1px solid #b42318; border-radius: 8px; padding: 6px 10px; font-weight: 700; font-size: 15px; }
+.faultbar.warn { background: var(--warn-bg); color: var(--warn-ink); border-color: #d9a400; }
+.chartbox { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; display: flex; flex-direction: column; min-height: 0; }
+.chartbox.conc { flex: 3; } .chartbox.rate { flex: 1.4; }
+.chartbox .lg { display: flex; gap: 14px; font-size: 12px; color: var(--muted); padding: 0 4px; flex-wrap: wrap; }
+.sw { display: inline-block; width: 16px; height: 3px; vertical-align: middle; margin-right: 4px; border-radius: 2px; }
+.cv { position: relative; flex: 1; min-height: 60px; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cv canvas { cursor: crosshair; touch-action: pan-y; }
+.side { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; align-content: start; overflow: auto; min-height: 0; }
+.t { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; position: relative; }
+.t.w { grid-column: span 2; }
+.t .k { color: var(--muted); font-size: 12.5px; display: flex; justify-content: space-between; }
+.t .v { font-size: 24px; font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.t.big .v { font-size: 34px; }
+.t .s { color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; min-height: 14px; }
+.t.alert { background: var(--warn-bg); } .t.alert .k, .t.alert .s { color: var(--warn-ink); }
+.phaseline { grid-column: span 2; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.phaseline .lbl { color: var(--muted); font-size: 13px; font-weight: 500; margin-right: 4px; }
+.notes { grid-column: span 2; font-size: 12.5px; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
+.notes .wn { color: var(--warn-ink); background: var(--warn-bg); border-radius: 4px; padding: 0 4px; display: inline-block; margin: 1px 0; }
+.toolbar { display: flex; gap: 4px; align-items: stretch; padding: 6px 8px; background: var(--panel); border-top: 1px solid var(--line); flex-wrap: wrap; }
+.toolbar .grp { display: flex; gap: 4px; padding-right: 8px; margin-right: 4px; border-right: 1px solid var(--line); }
+.tb { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 58px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); cursor: pointer; font: inherit; }
+.tb .ic { font-size: 17px; line-height: 1.1; }
+.tb .ky { font-size: 11px; font-weight: 650; }
+.tb .lb { font-size: 10px; color: var(--muted); }
+.tb:disabled { opacity: .38; cursor: default; }
+.tb:not(:disabled):hover { border-color: var(--accent); }
+.msgbox { flex: 1; min-width: 220px; display: flex; flex-direction: column; justify-content: center; font-size: 12px; padding-left: 6px; }
+#msg { font-weight: 650; } #ticker { color: var(--muted); font: 11px ui-monospace, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); padding: 0; max-width: 96vw; max-height: 94vh; }
+dialog::backdrop { background: rgba(0,0,0,.35); }
+.dh { padding: 10px 14px; font-weight: 700; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; }
+.db { padding: 10px 14px; overflow: auto; max-height: calc(94vh - 110px); }
+.df { padding: 8px 14px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+.df .err { flex: 1; color: var(--bad-ink); font-size: 12px; white-space: pre-line; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 8px; padding: 6px 10px 8px; }
+legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
+.fg { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 8px; align-items: center; }
+.fg2 { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 4px 8px; align-items: center; }
+.fg label, .fg2 label { color: var(--muted); font-size: 12px; white-space: nowrap; }
+input, select, button, textarea { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
+input[type=number], input[type=text] { width: 100%; min-width: 70px; }
+input[readonly], input:disabled, select:disabled { opacity: .65; }
+button { cursor: pointer; }
+button.pri { background: var(--accent); color: #fff; border-color: transparent; padding: 6px 16px; }
+.cols { display: grid; grid-template-columns: repeat(var(--n, 1), minmax(330px, 1fr)); gap: 12px; }
+.u { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.badge { font-size: 11px; color: var(--warn-ink); background: var(--warn-bg); border-radius: 4px; padding: 0 5px; }
+.hint { color: var(--muted); font-size: 11px; margin-top: 4px; }
+.radios { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin: 6px 0 10px; }
+.radios label { display: flex; gap: 6px; align-items: center; }
+table.h { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+table.h td, table.h th { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.log { font: 11px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; max-height: 40vh; overflow: auto; }
+.log .warn { color: var(--warn-ink); } .log .fault { color: var(--bad-ink); font-weight: 700; }
+.tabs { display: flex; gap: 6px; margin-bottom: 8px; } .tabs button.on { border-color: var(--accent); color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="banner">BENCH / WATER ONLY — 환자 연결 금지 · NOT FOR PATIENT USE</div>
+<div class="titlebar"><b>AS50 TCI</b><span id="tVer" class="info"></span><span id="tMode" class="mode"></span><span id="tConn" class="conn"></span><span id="tPump" class="conn"></span><span id="tInfo" class="info"></span></div>
+<div id="pumps"></div>
+<div class="toolbar" id="toolbar"></div>
+
+<!-- F2 drug information -->
+<dialog id="dlgDrug">
+  <div class="dh"><span>Drug Information (F2)</span><span class="u">Esc 취소 · Enter 확인</span></div>
+  <div class="db">
+    <div class="cols" style="--n:2">
+      <fieldset><legend>환자</legend>
+        <div class="fg2">
+          <label>Patient ID</label><input id="pt_id" type="text"><label>Serum creatinine (mg/dL)</label><input id="pt_scr" type="number" step="any">
+          <label>Age (years)</label><input id="pt_age" type="number" step="any"><label>Sex</label><select id="pt_sex"><option value="male">Male</option><option value="female">Female</option></select>
+          <label>Weight (kg)</label><input id="pt_weight" type="number" step="any"><label>Height (cm)</label><input id="pt_height" type="number" step="any">
+        </div>
+        <div class="hint">Serum creatinine는 기록용입니다. 지금 있는 모델은 쓰지 않습니다.</div>
+      </fieldset>
+      <fieldset><legend>운용</legend>
+        <div class="fg2">
+          <label>Number of Pump</label><span id="d_npump"></span>
+          <label>Algorithm</label><span id="d_algo"></span>
+          <label>Mode</label><span id="d_mode"></span>
+          <label>ΔT / 지연</label><span id="d_dt"></span>
+        </div>
+        <div class="hint">펌프 수·포트·모드·알고리즘은 시작 옵션(--port, --port2, --sim, --pumps, --backend)으로 정합니다.</div>
+      </fieldset>
+    </div>
+    <div class="cols" id="drugCols"></div>
+  </div>
+  <div class="df"><button id="profSave">Save Profile</button><button id="profLoad">Load Profile</button><span class="err" id="drugErr"></span><button id="drugCancel">Cancel</button><button class="pri" id="drugOk">OK</button></div>
+</dialog>
+
+<!-- small value prompt (Ctrl+E/P/B/M/W) -->
+<dialog id="dlgVal">
+  <div class="dh"><span id="valTitle"></span></div>
+  <div class="db" style="min-width:340px">
+    <div class="fg"><label id="valLabel"></label><input id="valInput" type="number" step="any"><span class="u" id="valUnit"></span></div>
+    <div class="hint" id="valHint"></div>
+  </div>
+  <div class="df"><span class="err" id="valErr"></span><button id="valCancel">Cancel</button><button class="pri" id="valOk">OK</button></div>
+</dialog>
+
+<!-- Ctrl+S syringe -->
+<dialog id="dlgSyr">
+  <div class="dh"><span id="syrTitle">Switch syringe (Ctrl+S)</span></div>
+  <div class="db" style="min-width:380px">
+    <div class="fg">
+      <label>Syringe Type</label><select id="syrMaker"></select><span></span>
+      <label>Syringe Size</label><select id="syrSize"></select><span class="u">mL</span>
+      <label>Syringe Conc</label><input id="syrConc" type="number" step="any"><span class="u" id="syrConcU"></span>
+      <label>Vol.Present</label><input id="syrVol" type="number" step="any"><span class="u">mL</span>
+    </div>
+    <div class="hint">TCI를 멈춘 상태(F6/F7)에서만 반영됩니다. 농도가 바뀌면 이력에 기록하고 그 뒤 계산에 씁니다. 실제 펌프는 장착한 주사기와 코드가 다르면 거부합니다(REJECT15).</div>
+  </div>
+  <div class="df"><span class="err" id="syrErr"></span><button id="syrCancel">Cancel</button><button class="pri" id="syrOk">OK</button></div>
+</dialog>
+
+<!-- F11 event recorder -->
+<dialog id="dlgEvt">
+  <div class="dh"><span>Record Event (F11)</span><span class="u" id="evtTime"></span></div>
+  <div class="db" style="min-width:420px">
+    <div class="radios" id="evtRadios"></div>
+    <div class="fg">
+      <label>Signs of inadequate anesthesia</label><select id="evtSign"><option></option><option>Movement</option><option>Tachycardia</option><option>Hypertension</option><option>Sweating</option><option>Tearing</option><option>Grimace</option></select><span></span>
+      <label>Drug</label><select id="evtDrug"><option></option><option>Propofol</option><option>Remifentanil</option><option>Sufentanil</option><option>Remimazolam</option><option>Fentanyl</option><option>Rocuronium</option><option>Ephedrine</option><option>Phenylephrine</option><option>Other</option></select><span></span>
+      <label>Amount</label><input id="evtAmt" type="number" step="any"><select id="evtUnit"><option>mg</option><option>mcg</option><option>mL</option><option>U</option></select>
+      <label>Events</label><input id="evtText" type="text" style="grid-column: span 2">
+    </div>
+  </div>
+  <div class="df"><span class="err" id="evtErr"></span><button id="evtCancel">Cancel</button><button class="pri" id="evtOk">OK</button></div>
+</dialog>
+
+<!-- F12 history -->
+<dialog id="dlgHist">
+  <div class="dh"><span>History output (F12)</span><span id="histLinks"></span></div>
+  <div class="db" style="min-width:min(900px,92vw)">
+    <div class="tabs"><button data-tab="ev" class="on">이벤트</button><button data-tab="log">기록</button><button data-tab="sum">요약</button></div>
+    <div id="histBody"></div>
+  </div>
+  <div class="df"><button id="histClose">닫기</button></div>
+</dialog>
+
+<script>
+const TOKEN = "__TOKEN__";
+const $ = (id) => document.getElementById(id);
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const ALARMS = new Set(["BLOCKED", "EMPTY", "MOUNT", "COMMTIMEOUT", "COMMFAIL", "BATTFAIL"]);
+const PHASE = {loading: "로딩", maintenance: "유지", waitingForPeak: "피크 대기", aboveTarget: "목표 초과", stopped: "정지"};
+const STATE = {idle: "대기", run: "작동", pause: "일시정지", stop: "정지", bolus: "볼루스", fault: "FAULT", connecting: "연결 중"};
+let D = null;            // last /api/state
+let active = 0;          // pump index shown as active
+const HOVER = {};        // pump index -> time (min) under the pointer on either chart
+const fmt = (x, d = 2) => (x === null || x === undefined || !isFinite(x)) ? "–" : Number(x).toFixed(d);
+
+// ------------------------------------------------------------------ layout
+function buildPumps() {
+  const n = D.pumps.length;
+  if ($("pumps").dataset.n == n) return;
+  $("pumps").dataset.n = n;
+  $("pumps").innerHTML = D.pumps.map((p, i) => `
+  <section class="pump" id="pump${i}">
+    <div class="left">
+      <div class="phead" data-i="${i}"><span class="nm">Pump${i + 1}</span><span class="st" id="st${i}"></span><span class="conn" id="pc${i}"></span><span class="info" id="hd${i}"></span></div>
+      <div class="faultbar" id="fb${i}"></div>
+      <div class="chartbox conc"><div class="lg"><span><i class="sw" style="background:var(--cp)"></i>Plasma (Cp)</span><span><i class="sw" style="background:var(--ce)"></i>Effect site (Ce)</span><span><i class="sw" style="background:var(--tgt)"></i>Target</span><span><i class="sw" style="background:var(--awake)"></i>Ce_awake (가로줄)</span><span>점선: 지금 멈출 때 예측</span><span id="yu${i}"></span></div><div class="cv"><canvas id="cc${i}"></canvas></div></div>
+      <div class="chartbox rate"><div class="lg"><span><i class="sw" style="background:var(--rate)"></i>Pump rate (mL/h)</span></div><div class="cv"><canvas id="cr${i}"></canvas></div></div>
+    </div>
+    <div class="side">
+      <div class="t w big"><div class="k"><span id="tgK${i}">Target</span><span id="tgU${i}"></span></div><div class="v" id="tg${i}">–</div><div class="s" id="tgS${i}"></div></div>
+      <div class="t w big"><div class="k"><span>Ce</span><span id="ceU${i}"></span></div><div class="v" id="ce${i}" style="color:var(--ce)">–</div><div class="s" id="ceS${i}"></div></div>
+      <div class="t w big"><div class="k"><span>Cp</span><span id="cpU${i}"></span></div><div class="v" id="cp${i}" style="color:var(--cp)">–</div><div class="s" id="cpS${i}"></div></div>
+      <div class="phaseline"><span><span class="lbl">단계</span><span id="phA${i}">–</span></span><span><span class="lbl">다음 계산</span><span id="phB${i}">–</span></span></div>
+      <div class="t"><div class="k"><span>Pump Rate</span><span>mL/h</span></div><div class="v" id="pr${i}" style="color:var(--rate)">–</div><div class="s" id="prS${i}"></div></div>
+      <div class="t"><div class="k"><span>Inf.Rate</span><span id="irU${i}"></span></div><div class="v" id="ir${i}">–</div><div class="s"></div></div>
+      <div class="t"><div class="k"><span>Elapsed Time</span><span>min</span></div><div class="v" id="el${i}">–</div><div class="s" id="elS${i}"></div></div>
+      <div class="t"><div class="k"><span>Total Dose</span><span id="tdU${i}"></span></div><div class="v" id="td${i}">–</div><div class="s" id="tdS${i}"></div></div>
+      <div class="t"><div class="k"><span>Ce_awake</span><span id="awU${i}"></span></div><div class="v" id="aw${i}">–</div><div class="s"></div></div>
+      <div class="t"><div class="k"><span>Wake up</span><span>min</span></div><div class="v" id="wk${i}">–</div><div class="s">지금 멈출 때</div></div>
+      <div class="t" id="capT${i}"><div class="k"><span>부피 상한까지</span><span>min</span></div><div class="v" id="cap${i}">–</div><div class="s" id="capS${i}"></div></div>
+      <div class="t"><div class="k"><span>Effect</span><span>PD</span></div><div class="v" id="ef${i}">–</div><div class="s">PD 모델 없음</div></div>
+      <div class="notes" id="nt${i}"></div>
+    </div>
+  </section>`).join("");
+  document.querySelectorAll(".phead").forEach(h => h.onclick = () => setActive(+h.dataset.i));
+  // slide the pointer (mouse, trackpad, finger) over a chart: crosshair + values at that time on both charts
+  D.pumps.forEach((p, i) => ["cc", "cr"].forEach(id => {
+    const cv = $(id + i);
+    const move = (e) => {
+      const m = cv._m; if (!m) return;
+      const px = e.clientX - cv.getBoundingClientRect().left;
+      if (px < m.L || px > m.w - m.R) delete HOVER[i];
+      else HOVER[i] = m.xmin + (px - m.L) / (m.w - m.L - m.R) * (m.xmax - m.xmin);
+      redrawPump(i);
+    };
+    cv.addEventListener("pointermove", move);
+    cv.addEventListener("pointerdown", move);
+    cv.addEventListener("pointerleave", () => { delete HOVER[i]; redrawPump(i); });
+  }));
+}
+function redrawPump(i) { const P = D && D.pumps[i]; if (P && P.state !== "connecting") drawPump(i, P); }
+
+const TOOLS = [
+  [["F2", "🗂", "약물 정보", "f2"], ["F4", "⇄", "펌프 전환", "f4"]],
+  [["F5", "▶", "시작/재개", "start"], ["F6", "❚❚", "일시정지", "pause"], ["F7", "■", "정지", "stop"], ["F8", "↺", "리셋", "reset"]],
+  [["Ctrl+E", "Ce", "효과처 목표", "ce"], ["Ctrl+P", "Cp", "혈장 목표", "cp"], ["Ctrl+S", "⤿", "주사기 교체", "syr"], ["Ctrl+B", "⇣", "볼루스", "bolus"], ["Ctrl+M", "⤒", "Cp_max", "cpmax"], ["Ctrl+W", "☼", "Ce_awake", "awake"]],
+  [["F11", "✎", "이벤트", "evt"], ["F12", "☰", "기록", "hist"]],
+];
+function buildToolbar() {
+  $("toolbar").innerHTML = TOOLS.map(g => `<div class="grp">${g.map(([k, ic, lb, act]) =>
+    `<button class="tb" id="tb_${act}" title="${k} ${lb}" data-act="${act}"><span class="ic">${ic}</span><span class="ky">${k}</span><span class="lb">${lb}</span></button>`).join("")}</div>`).join("") +
+    `<div class="msgbox"><div id="msg">&nbsp;</div><div id="ticker"></div></div>`;
+  document.querySelectorAll(".tb").forEach(b => b.onclick = () => act(b.dataset.act));
+}
+
+// ------------------------------------------------------------------ charts
+function niceStep(raw) { if (!(raw > 0)) return 1; const p = Math.pow(10, Math.floor(Math.log10(raw))); const f = raw / p; return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p; }
+function valAt(s, t) {          // series value at time t (min): step = last value, else linear
+  const pts = s.pts; const n = pts.length;
+  if (!n || t < pts[0][0] || t > pts[n - 1][0]) return null;
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (pts[mid][0] <= t) lo = mid; else hi = mid; }
+  const a = pts[lo], b = pts[hi];
+  const ok = (v) => v !== null && v !== undefined && isFinite(v);
+  if (s.step) { const v = t >= b[0] ? b[1] : a[1]; return ok(v) ? v : null; }
+  if (!ok(a[1]) || !ok(b[1])) return null;
+  return b[0] === a[0] ? b[1] : a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0]);
+}
+function chart(cv, series, opt) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = css("--chart"); g.fillRect(0, 0, w, h);
+  const L = 44, R = 10, T = 8, B = 20;
+  const xmin = opt.xmin, xmax = opt.xmax;
+  let ymax = opt.ymin || 0;
+  for (const s of series) for (const p of s.pts) if (p[0] >= xmin && p[0] <= xmax && isFinite(p[1])) ymax = Math.max(ymax, p[1]);
+  const hlines = (opt.hlines || []).filter(l => l.y > 0 && isFinite(l.y));
+  for (const l of hlines) ymax = Math.max(ymax, l.y);
+  ymax = ymax <= 0 ? 1 : ymax * 1.12;
+  cv._m = {L, R, w, xmin, xmax};
+  const X = (x) => L + (x - xmin) / (xmax - xmin || 1) * (w - L - R);
+  const Y = (y) => T + (1 - y / ymax) * (h - T - B);
+  g.strokeStyle = css("--line"); g.fillStyle = css("--muted"); g.lineWidth = 1; g.font = "11px sans-serif";
+  const ystep = niceStep(ymax / 4);
+  for (let y = 0; y <= ymax; y += ystep) { g.beginPath(); g.moveTo(L, Y(y)); g.lineTo(w - R, Y(y)); g.stroke(); g.fillText(+y.toFixed(3), 4, Y(y) + 4); }
+  const xstep = niceStep((xmax - xmin) / 6);
+  for (let x = Math.ceil(xmin / xstep) * xstep; x <= xmax + 1e-9; x += xstep) { g.fillText(+x.toFixed(1) + " min", X(x) - 14, h - 5); }
+  g.save(); g.beginPath(); g.rect(L, 0, w - L - R, h); g.clip();
+  if (opt.now !== undefined) { g.strokeStyle = css("--muted"); g.setLineDash([2, 3]); g.beginPath(); g.moveTo(X(opt.now), T); g.lineTo(X(opt.now), h - B); g.stroke(); g.setLineDash([]); }
+  for (const l of hlines) {                 // set levels such as Ce_awake: dash-dot line across the chart
+    g.strokeStyle = l.color; g.fillStyle = l.color; g.lineWidth = 1.5; g.setLineDash([8, 3, 2, 3]);
+    g.beginPath(); g.moveTo(L, Y(l.y)); g.lineTo(w - R, Y(l.y)); g.stroke(); g.setLineDash([]); g.lineWidth = 1;
+    g.font = "bold 11px sans-serif";
+    g.fillText(l.label, w - R - g.measureText(l.label).width - 4, Y(l.y) - 4);
+    g.font = "11px sans-serif";
+  }
+  for (const ev of (opt.events || [])) {
+    const x = X(ev.elapsed / 60); g.strokeStyle = css("--ev"); g.fillStyle = css("--ev"); g.setLineDash([1, 2]);
+    g.beginPath(); g.moveTo(x, T); g.lineTo(x, h - B); g.stroke(); g.setLineDash([]);
+    g.save(); g.translate(x + 3, T + 2); g.rotate(Math.PI / 2); g.fillText(ev.type || ev.text || "event", 0, 0); g.restore();
+  }
+  for (const s of series) {
+    g.strokeStyle = s.color; g.lineWidth = s.width || 2; g.setLineDash(s.dash || []);
+    g.beginPath(); let started = false, prev = null;
+    for (const p of s.pts) {
+      if (p[1] === null || !isFinite(p[1])) { started = false; prev = null; continue; }
+      const x = X(p[0]), y = Y(p[1]);
+      if (!started) { g.moveTo(x, y); started = true; }
+      else if (s.step && prev) { g.lineTo(x, Y(prev[1])); g.lineTo(x, y); }
+      else g.lineTo(x, y);
+      prev = p;
+    }
+    g.stroke(); g.setLineDash([]);
+  }
+  const t = opt.hover;
+  let tip = null;
+  if (t !== undefined && t >= xmin && t <= xmax) {
+    const hx = X(t);
+    g.strokeStyle = css("--ink"); g.globalAlpha = 0.45; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(hx, T); g.lineTo(hx, h - B); g.stroke(); g.globalAlpha = 1;
+    const rows = [];
+    for (const s of series) {
+      if (!s.name) continue;
+      const v = valAt(s, t);
+      if (v === null) continue;
+      rows.push([s.name, v, s.color]);
+      g.fillStyle = s.color; g.beginPath(); g.arc(hx, Y(v), 3.5, 0, 2 * Math.PI); g.fill();
+    }
+    const clock = opt.clock ? new Date(Date.now() - (opt.now - t) * 60000).toTimeString().slice(0, 8) + " · " : "";
+    if (rows.length) tip = {hx, head: `${clock}${t.toFixed(1)} min${opt.now !== undefined && t > opt.now + 0.01 ? " (지금 멈출 때)" : ""}`, rows};
+  }
+  g.restore();
+  if (tip) {                        // value box floating over the chart, beside the crosshair
+    const dec = opt.dec === undefined ? 2 : opt.dec, unit = opt.unit ? " " + opt.unit : "";
+    const lines = tip.rows.map(r => `${r[0]}  ${r[1].toFixed(dec)}${unit}`);
+    g.font = "bold 12px sans-serif";
+    let bw = g.measureText(tip.head).width;
+    g.font = "12px sans-serif";
+    for (const l of lines) bw = Math.max(bw, g.measureText(l).width);
+    bw += 16; const bh = 18 + 16 * lines.length;
+    let bx = tip.hx + 12; if (bx + bw > w - R) bx = tip.hx - 12 - bw; bx = Math.max(L, bx);
+    const by = T + 4;
+    g.fillStyle = css("--panel"); g.strokeStyle = css("--line"); g.globalAlpha = 0.94;
+    g.beginPath(); g.roundRect ? g.roundRect(bx, by, bw, bh, 6) : g.rect(bx, by, bw, bh); g.fill(); g.globalAlpha = 1; g.stroke();
+    g.fillStyle = css("--ink"); g.font = "bold 12px sans-serif"; g.fillText(tip.head, bx + 8, by + 14);
+    g.font = "12px sans-serif";
+    lines.forEach((l, k) => { g.fillStyle = tip.rows[k] ? tip.rows[k][2] : css("--muted"); g.fillText(l, bx + 8, by + 30 + 16 * k); });
+  }
+}
+function drawPump(i, P) {
+  if (!P.series) return;
+  const ser = P.series, now = P.elapsed / 60;
+  const xmin = Math.max(0, Math.floor((now - 20) / 5) * 5), xmax = xmin + 30;
+  const fc = (P.forecastOff || []).map(r => [now + r[0] / 60, r[1], r[2]]);
+  const M = (k) => ser.map(r => [r[0] / 60, r[k]]);
+  const hover = HOVER[i], clock = !(D.meta && D.meta.sim);   // wall-clock time only on the real pump
+  chart($("cc" + i), [
+    {pts: M(1), color: css("--tgt"), width: 1.5, dash: [6, 4], step: true, name: "Target"},
+    {pts: M(2), color: css("--cp"), name: "Cp"}, {pts: M(3), color: css("--ce"), name: "Ce"},
+    {pts: fc.map(r => [r[0], r[1]]), color: css("--cp"), width: 1.2, dash: [3, 3], name: "Cp 예측"},
+    {pts: fc.map(r => [r[0], r[2]]), color: css("--ce"), width: 1.2, dash: [3, 3], name: "Ce 예측"},
+  ], {xmin, xmax, now, events: P.events || [], hover, clock, unit: P.units, dec: 3,
+       hlines: [{y: P.ceAwake, color: css("--awake"), label: `Ce_awake ${fmt(P.ceAwake)}`}]});
+  chart($("cr" + i), [{pts: M(4).concat([[now, P.pump.rate]]), color: css("--rate"), step: true, name: "Rate"}],
+        {xmin, xmax, now, hover, clock, unit: "mL/h", dec: 2});
+}
+
+// ------------------------------------------------------------------ render
+function render() {
+  buildPumps();
+  const m = D.meta;
+  const p0 = D.pumps[0];
+  const pt = (p0.cfg || {}).patient || {};
+  $("tInfo").textContent = `ΔT ${m.interval} s · ID ${pt.id || "-"} · Age ${pt.age} · ${pt.sex === "female" ? "F" : "M"} · ${pt.weight} kg · ${pt.height} cm`;
+  $("tVer").textContent = m.version ? "v" + m.version : "";
+  $("tMode").textContent = m.sim ? `SIMULATION x${m.speed} · 펌프 없음` : "● 실제 펌프 · INFUSION";
+  $("tMode").className = "mode " + (m.sim ? "sim" : "real");
+  const pc = pumpComm(D.pumps[active] || p0);
+  $("tPump").textContent = (D.pumps.length > 1 ? `${(D.pumps[active] || p0).name} ` : "") + pc[0];
+  $("tPump").className = "conn " + pc[1];
+  D.pumps.forEach((P, i) => renderPump(i, P));
+  document.querySelectorAll(".pump").forEach((el, i) => el.classList.toggle("active", i === active && D.pumps.length > 1));
+  const A = D.pumps[active] || p0;
+  const lastLog = (A.log || []).slice(-1)[0];
+  $("ticker").textContent = lastLog ? `${A.name} ${lastLog.t.slice(11, 19)} ${lastLog.msg}` : "";
+  updateTools();
+}
+function pumpComm(P) {           // [text, ok|warn|bad] for the pump's own replies
+  if (!P || P.state === "connecting") return ["펌프 연결 대기 (REMOTE CONTROL Y + LOCK)", "warn"];
+  const c = P.comm || {};
+  const age = c.lastOkAge;
+  if (c.noReply) return [`펌프 응답 없음 ${age === null || age === undefined ? "" : fmt(age, 0) + "초"}`, "bad"];
+  if (c.errors > 0) return [`펌프 재시도 ${c.errors}/3`, "warn"];
+  if (age === null || age === undefined) return ["펌프 응답 대기", "warn"];
+  return [`펌프 연결됨 · ${fmt(age, 1)}초 전 응답`, "ok"];
+}
+function renderPump(i, P) {
+  const st = P.state;
+  $("st" + i).textContent = STATE[st] || st; $("st" + i).className = "st " + st;
+  const pc = pumpComm(P);
+  $("pc" + i).textContent = pc[0]; $("pc" + i).className = "conn " + pc[1];
+  if (st === "connecting") {
+    $("hd" + i).textContent = `${P.port} · REMOTE CONTROL Y + LOCK 대기`;
+    return;
+  }
+  const u = P.units, mu = P.massUnits, c = P.cfg;
+  const flags = P.pump.flags.map(f => ALARMS.has(f) ? `⚠${f}` : (f === "IDLE" && P.pump.idleQuiet ? "IDLE(무음)" : f)).join(" ");
+  $("hd" + i).textContent = `${P.drugName} ${P.infusate.concentration} ${P.infusate.units} · ${P.model.label} · ${P.site === "effect" ? "Effect" : "Plasma"} · 최대 ${fmt(P.pump.maxRate, 0)} mL/h · ${P.pump.syringe} · ${P.port} · ${flags || "-"}`;
+  const noRep = !P.fault && P.comm && P.comm.noReply && P.pump.running;
+  $("fb" + i).style.display = (P.fault || noRep) ? "block" : "none";
+  $("fb" + i).className = "faultbar" + (noRep ? " warn" : "");
+  $("fb" + i).textContent = P.fault ? `FAULT — 펌프 정지됨: ${P.fault}  (원인 확인 후 F8)`
+    : (noRep ? `펌프 응답 없음 ${fmt(P.comm.lastOkAge, 0)}초 — 마지막 응답 이후 주입 0으로 계산 중 (펌프 화면의 ERROR 확인)` : "");
+  $("yu" + i).textContent = u;
+  const tgt = st === "idle" ? P.presetTarget : P.target;
+  $("tgK" + i).textContent = P.site === "effect" ? "Target Ce" : "Target Cp";
+  $("tgU" + i).textContent = u;
+  $("tg" + i).textContent = (tgt === null || tgt === undefined) ? "–" : fmt(tgt);
+  $("tgS" + i).textContent = st === "idle" ? (tgt ? "F5로 시작" : "Ctrl+E / Ctrl+P로 목표") : (P.paused ? "일시정지 · F5 재개" : (P.target > P.upper ? `상한(${P.upper}) 초과` : ""));
+  $("ce" + i).textContent = fmt(P.ce); $("cp" + i).textContent = fmt(P.cp);
+  $("ceU" + i).textContent = u; $("cpU" + i).textContent = u;
+  const pk = (P.prediction || {}).peakCe;
+  $("ceS" + i).textContent = pk !== undefined && pk !== null ? `예측 피크 ${fmt(pk, 3)}` : "";
+  $("cpS" + i).textContent = P.cpMax ? `Cp_max ${fmt(P.cpMax)}${P.cpMaxLimited ? " · 제한 중" : ""}` : "";
+  $("pr" + i).textContent = fmt(P.pump.rate);
+  const ph = (P.controller || {}).phase;
+  $("prS" + i).textContent = P.bolus ? `볼루스 ${fmt(P.bolus.left, 0)} s 남음` : ((PHASE[ph] || ph || "") + ((P.limitedBy || []).length ? " · " + P.limitedBy.join(",") : ""));
+  $("ir" + i).textContent = fmt(P.infRate); $("irU" + i).textContent = P.infRateUnits;
+  $("el" + i).textContent = fmt(P.sinceStart / 60); $("elS" + i).textContent = `증례 ${fmt(P.elapsed / 60, 1)} min`;
+  $("td" + i).textContent = fmt(P.dose, 1); $("tdU" + i).textContent = mu;
+  $("tdS" + i).textContent = `TVI ${P.pump.tvi === null ? "----" : fmt(P.pump.tvi)} / 모델 ${fmt(P.modelMl)} mL`;
+  $("aw" + i).textContent = fmt(P.ceAwake); $("awU" + i).textContent = u;
+  $("wk" + i).textContent = P.wakeMin === null ? (P.ce > P.ceAwake ? ">500" : "0.00") : fmt(P.wakeMin);
+  $("ef" + i).textContent = "–";
+  $("cap" + i).textContent = P.minToCap === null ? "–" : fmt(P.minToCap, 1);
+  $("capS" + i).textContent = `남은 ${fmt(P.volLeft, 1)} / ${P.pump.maxVolume} mL`;
+  $("capT" + i).classList.toggle("alert", P.minToCap !== null && P.minToCap < 5 || P.volLeft < 2);
+  const notes = [];
+  const live = st === "run" || st === "bolus";
+  $("phA" + i).textContent = P.fault ? "FAULT · 정지" : P.bolus ? "볼루스" : (live ? (PHASE[ph] || ph || "–") : (STATE[st] || st));
+  $("phB" + i).textContent = live && P.nextRequestIn !== null && P.nextRequestIn !== undefined ? `${fmt(P.nextRequestIn, 0)} 초` : "–";
+  notes.push(`이상 속도 ${fmt(P.rateIdeal)} mL/h`);
+  if (P.syringeLeft !== null && P.syringeLeft !== undefined) notes.push(`주사기 남은 ${fmt(P.syringeLeft, 1)} mL${P.minToEmpty ? ` (${fmt(P.minToEmpty, 1)} min)` : ""}`);
+  notes.push(`ke0 ${fmt(P.model.ke0, 3)}/min · tPeak ${fmt(P.model.tPeak, 2)} min${P.model.edited ? " · 사용자 파라미터" : ""}`);
+  (P.warnings || []).forEach(w => notes.push(`<span class="wn">${esc(w.code)}: ${esc(w.message)}</span>`));
+  if (P.minToCap !== null && P.minToCap < 5) notes.push(`<span class="wn">부피 상한까지 ${fmt(P.minToCap, 1)}분: 도달하면 FAULT로 정지합니다 (F2에서 상한 확인)</span>`);
+  $("nt" + i).innerHTML = notes.join("<br>");
+  drawPump(i, P);
+}
+function updateTools() {
+  const P = D.pumps[active];
+  const st = P ? P.state : "connecting";
+  const ready = P && P.ready;
+  const en = {
+    f2: true, f4: D.pumps.length > 1,
+    start: ready && (st === "pause" || st === "stop" || (st === "idle" && !!P.presetTarget)),
+    pause: ready && (st === "run" || st === "bolus"),
+    stop: ready && (st === "run" || st === "pause" || st === "bolus"),
+    reset: ready && (st === "fault" || st === "idle" || st === "stop" || st === "pause"),
+    ce: ready && st !== "fault", cp: ready && st !== "fault",
+    syr: ready && !(st === "run" || st === "bolus"), bolus: ready && st !== "fault" && st !== "bolus",
+    cpmax: ready, awake: ready, evt: ready, hist: true,
+  };
+  for (const [k, v] of Object.entries(en)) { const b = $("tb_" + k); if (b) b.disabled = !v; }
+}
+
+// ------------------------------------------------------------------ server calls
+function say(t, bad) { $("msg").textContent = t; $("msg").style.color = bad ? "var(--bad-ink)" : ""; }
+async function post(path, body) {
+  try {
+    const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-TCI-Token": TOKEN}, body: JSON.stringify(Object.assign({pump: active + 1}, body || {}))});
+    const j = await r.json().catch(() => ({ok: r.ok, msg: String(r.status)}));
+    return j;
+  } catch (e) { return {ok: false, msg: "연결 끊김"}; }
+}
+async function run(path, body, label) {
+  const j = await post(path, body);
+  say(`Pump${(body && body.pump) || active + 1}: ${j.msg || (j.ok ? "완료" : "거부됨")}`, !j.ok);
+  tick();
+  return j;
+}
+async function tick() {
+  try {
+    const r = await fetch("/api/state", {cache: "no-store"});
+    D = await r.json();
+    if (active >= D.pumps.length) active = 0;
+    $("tConn").textContent = "화면 연결됨"; $("tConn").className = "conn ok"; render();
+  } catch (e) { $("tConn").textContent = "화면 연결 끊김 (프로그램 종료?)"; $("tConn").className = "conn bad"; }
+}
+function setActive(i) { if (!D || i >= D.pumps.length) return; active = i; post("/api/active", {pump: i + 1}); render(); say(`Pump${i + 1} 선택`); }
+
+// ------------------------------------------------------------------ dialogs
+function anyOpen() { return [...document.querySelectorAll("dialog")].some(d => d.open); }
+let valCb = null;
+function askValue(title, label, unit, value, hint, cb, allowEmpty) {
+  $("valTitle").textContent = title; $("valLabel").textContent = label; $("valUnit").textContent = unit;
+  $("valInput").value = (value === null || value === undefined) ? "" : value; $("valHint").textContent = hint || ""; $("valErr").textContent = "";
+  valCb = async () => {
+    const raw = $("valInput").value.trim();
+    if (raw === "" && !allowEmpty) { $("valErr").textContent = "값을 넣으세요"; return; }
+    const v = raw === "" ? null : parseFloat(raw);
+    if (raw !== "" && !isFinite(v)) { $("valErr").textContent = "숫자가 아닙니다"; return; }
+    const j = await cb(v);
+    if (j && j.ok === false) { $("valErr").textContent = j.msg; return; }
+    $("dlgVal").close();
+  };
+  $("dlgVal").showModal(); $("valInput").select();
+}
+$("valOk").onclick = () => valCb && valCb();
+$("valCancel").onclick = () => $("dlgVal").close();
+
+function act(a) {
+  if (!D) return;
+  const P = D.pumps[active];
+  if (!P) return;
+  const st = P.state;
+  const btn = $("tb_" + a);
+  if (btn && btn.disabled) { say(`${btn.title}: 지금은 쓸 수 없습니다 (${STATE[st] || st})`, true); return; }
+  switch (a) {
+    case "f2": openDrug(); break;
+    case "f4": setActive((active + 1) % D.pumps.length); break;
+    case "start": run("/api/start"); break;
+    case "pause": run("/api/pause"); break;
+    case "stop": run("/api/stop"); break;
+    case "reset": if (st === "fault" || confirm(`Pump${active + 1}: 새 증례로 초기화할까요? (그래프·이력·총량 초기화, 로그는 새 파일)`)) run("/api/reset"); break;
+    case "ce": case "cp": {
+      const site = a === "ce" ? "effect" : "plasma";
+      const cur = st === "idle" ? P.presetTarget : P.target;
+      askValue(`${a === "ce" ? "Effect-site" : "Plasma"} target (Ctrl+${a === "ce" ? "E" : "P"}) · Pump${active + 1}`, a === "ce" ? "Target Ce" : "Target Cp", P.units, cur,
+        st === "idle" ? "대기 상태: 목표를 정해 두고 F5로 시작합니다." : `상한(typical) ${P.upper} ${P.units} · 0이면 정지 · 예측 피크보다 낮추면 즉시 정지 후 재계산`,
+        (v) => run(st === "idle" ? "/api/preset" : "/api/target", {value: v, site}));
+      break;
+    }
+    case "bolus":
+      askValue(`Bolus (Ctrl+B) · Pump${active + 1}`, "Dose", P.massUnits, "",
+        `최대 속도 ${fmt(P.pump.maxRate, 0)} mL/h로 주입합니다 (${P.infusate.concentration} ${P.infusate.units}). 끝나면 TCI가 이어서 계산합니다. 남은 부피 상한 ${fmt(P.volLeft, 1)} mL.`,
+        (v) => run("/api/bolus", {dose: v}));
+      break;
+    case "cpmax":
+      askValue(`Max plasma concentration (Ctrl+M) · Pump${active + 1}`, "Cp_max", P.units, P.cpMax,
+        "효과처 TCI에서 Cp가 이 값을 넘지 않도록 속도를 낮춥니다(낮추기만 함). 빈칸 = 해제.", (v) => run("/api/cpmax", {value: v}), true);
+      break;
+    case "awake":
+      askValue(`Wake concentration (Ctrl+W) · Pump${active + 1}`, "Ce_awake", P.units, P.ceAwake,
+        "지금 펌프를 멈추면 Ce가 이 값까지 떨어지는 시간을 Wake up에 보여 줍니다.", (v) => run("/api/ceawake", {value: v}));
+      break;
+    case "syr": openSyr(); break;
+    case "evt": openEvt(); break;
+    case "hist": openHist(); break;
+  }
+}
+
+// ---- F2
+const PREFIX = (i) => `p${i}_`;
+function drugColumn(i) {
+  const id = (k) => PREFIX(i) + k;
+  return `<div><fieldset><legend>Pump${i + 1} Drug</legend><div class="fg">
+    <label>Drug Name</label><select id="${id("drug")}"></select><span></span>
+    <label>Inf.Regimen</label><select id="${id("site")}"><option value="effect">Effect</option><option value="plasma">Plasma</option></select><span></span>
+    <label>PK Model</label><select id="${id("model")}"></select><span></span>
+    <label>PD Model</label><select disabled><option>None</option></select><span></span>
+    <label>Pump</label><input type="text" readonly id="${id("pumpname")}"><span></span>
+  </div></fieldset>
+  <fieldset><legend>Pharmacokinetic Parameter <span class="badge" id="${id("edited")}" style="display:none">사용자 수정</span></legend><div class="fg2">
+    <label>V1 (L)</label><input type="number" step="any" id="${id("v1")}" data-par="1"><label>k21 (/min)</label><input type="number" step="any" id="${id("k21")}" data-par="1">
+    <label>k10 (/min)</label><input type="number" step="any" id="${id("k10")}" data-par="1"><label>k13 (/min)</label><input type="number" step="any" id="${id("k13")}" data-par="1">
+    <label>k12 (/min)</label><input type="number" step="any" id="${id("k12")}" data-par="1"><label>k31 (/min)</label><input type="number" step="any" id="${id("k31")}" data-par="1">
+    <label>ke0 (/min)</label><input type="number" step="any" id="${id("ke0")}" data-par="1"><label>Tpeak_calc (min)</label><input type="text" readonly id="${id("tpc")}">
+    <label style="grid-column: span 2"><input type="checkbox" id="${id("tpchk")}"> ke0 adjust by tpeak</label><label>Tpeak_obs (min)</label><input type="number" step="any" id="${id("tpo")}" disabled>
+  </div><div class="hint" id="${id("ref")}"></div><button id="${id("reset")}" style="margin-top:4px">모델 값으로 되돌리기</button></fieldset>
+  <fieldset><legend>Detail</legend><div class="fg">
+    <label>Bolus Dose</label><input type="text" readonly value="Ctrl+B로 투여"><span></span>
+    <label id="${id("tgl")}">Target</label><input type="number" step="any" id="${id("target")}"><span class="u" id="${id("u1")}"></span>
+    <label>Cp_max</label><input type="number" step="any" id="${id("cpmax")}" placeholder="없음"><span class="u" id="${id("u2")}"></span>
+    <label>Syringe Type</label><select id="${id("maker")}"></select><span></span>
+    <label>Syringe Size</label><select id="${id("size")}"></select><span class="u">mL</span>
+    <label>Syringe Conc</label><input type="number" step="any" id="${id("conc")}"><span class="u" id="${id("u3")}"></span>
+    <label>Vol.Present</label><input type="number" step="any" id="${id("vol")}" placeholder="모름"><span class="u">mL</span>
+    <label>Ce_awake</label><input type="number" step="any" id="${id("awake")}"><span class="u" id="${id("u4")}"></span>
+    <label>부피 상한</label><input type="number" step="any" id="${id("maxvol")}"><span class="u" id="${id("u5")}"></span>
+    <label>Serial Port</label><input type="text" readonly id="${id("port")}"><span></span>
+  </div></fieldset></div>`;
+}
+const F2 = {custom: [false, false]};
+function openDrug() {
+  const m = D.meta;
+  const n = D.pumps.length;
+  $("drugCols").style.setProperty("--n", n);
+  $("drugCols").innerHTML = D.pumps.map((_, i) => drugColumn(i)).join("");
+  const pt = D.pumps[0].cfg.patient;
+  $("pt_id").value = pt.id || ""; $("pt_age").value = pt.age; $("pt_sex").value = pt.sex; $("pt_weight").value = pt.weight; $("pt_height").value = pt.height; $("pt_scr").value = pt.scr ?? "";
+  $("d_npump").textContent = `${n} pump${n > 1 ? "s" : ""}`;
+  $("d_algo").textContent = m.backend === "local" ? "local (stanpumpR 이식)" : "stanpumpR API";
+  $("d_mode").textContent = m.sim ? `Simulation x${m.speed}` : "Infusion";
+  $("d_dt").textContent = `${m.interval} s / ${m.latency} s`;
+  D.pumps.forEach((P, i) => fillColumn(i, P.cfg, P));
+  $("drugErr").textContent = "";
+  ["pt_age", "pt_sex", "pt_weight", "pt_height"].forEach(k => $(k).onchange = () => D.pumps.forEach((_, i) => preview(i)));
+  $("dlgDrug").showModal();
+}
+function fillColumn(i, c, P) {
+  const m = D.meta, id = (k) => $(PREFIX(i) + k);
+  id("drug").innerHTML = Object.entries(m.drugs).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+  id("drug").value = c.drug;
+  fillModels(i, c.drug); id("model").value = c.model;
+  id("site").value = c.site;
+  id("pumpname").value = `Baxter AS50 (${P.port})`; id("port").value = P.port;
+  id("maker").innerHTML = Object.entries(m.syringeMakers).map(([k, v]) => `<option value="${k}">${v} (${k})</option>`).join("");
+  const [mk, sz] = c.syringe.split(",");
+  id("maker").value = mk;
+  const sizes = m.syringeSizes.includes(+sz) ? m.syringeSizes : m.syringeSizes.concat([+sz]);
+  id("size").innerHTML = sizes.map(s => `<option value="${s}">${s}</option>`).join(""); id("size").value = sz;
+  id("target").value = c.target ?? ""; id("cpmax").value = c.cpMax ?? ""; id("conc").value = c.conc; id("vol").value = c.volPresent ?? "";
+  id("awake").value = c.ceAwake; id("maxvol").value = c.maxVolume;
+  id("maxvol").max = m.hardMaxVolume;
+  units(i, c.drug);
+  F2.custom[i] = !!c.custom;
+  id("tpchk").checked = !!c.tpeakAdjust; id("tpo").disabled = !c.tpeakAdjust; id("tpo").value = c.tpeakAdjust ?? (P.model.tPeak ? (+P.model.tPeak).toFixed(2) : "");
+  fillParams(i, P.model);
+  id("drug").onchange = () => { const d = id("drug").value; fillModels(i, d); id("conc").value = m.defaultConc[d]; id("awake").value = m.defaultCeAwake[d]; id("target").value = ""; units(i, d); F2.custom[i] = false; preview(i); };
+  id("model").onchange = () => { F2.custom[i] = false; preview(i); };
+  id("tpchk").onchange = () => { id("tpo").disabled = !id("tpchk").checked; preview(i); };
+  id("tpo").onchange = () => preview(i);
+  id("reset").onclick = () => { F2.custom[i] = false; id("tpchk").checked = false; id("tpo").disabled = true; preview(i); };
+  document.querySelectorAll(`#drugCols [id^="${PREFIX(i)}"][data-par]`).forEach(el => el.onchange = () => { F2.custom[i] = true; preview(i); });
+}
+function fillModels(i, drug) {
+  const sel = $(PREFIX(i) + "model");
+  sel.innerHTML = D.meta.models.filter(x => x.drug === drug).map(x => `<option value="${x.key}">${esc(x.label)}${x.group === "latest" ? " · stanpumpR" : ""}</option>`).join("");
+}
+function units(i, drug) {
+  const u = D.meta.units[drug], mu = D.meta.massUnits[drug], id = (k) => $(PREFIX(i) + k);
+  id("u1").textContent = u; id("u2").textContent = u; id("u4").textContent = u; id("u3").textContent = `${mu}/mL`;
+  id("u5").textContent = `mL (최대 ${D.meta.hardMaxVolume})`;
+}
+function fillParams(i, model) {
+  const id = (k) => $(PREFIX(i) + k), pr = model.params;
+  for (const k of ["v1", "k10", "k12", "k13", "k21", "k31"]) id(k).value = (+pr[k]).toFixed(4);
+  id("ke0").value = (+model.ke0).toFixed(4);
+  id("ke0").readOnly = id("tpchk").checked;
+  id("tpc").value = model.tPeak ? (+model.tPeak).toFixed(2) : "–";
+  id("edited").style.display = (F2.custom[i] || id("tpchk").checked) ? "" : "none";
+  id("ref").textContent = model.reference;
+}
+function gather(i) {
+  const id = (k) => $(PREFIX(i) + k);
+  const num = (el) => el.value.trim() === "" ? null : parseFloat(el.value);
+  const c = {
+    patient: {id: $("pt_id").value, age: num($("pt_age")), sex: $("pt_sex").value, weight: num($("pt_weight")), height: num($("pt_height")), scr: num($("pt_scr"))},
+    drug: id("drug").value, model: id("model").value, site: id("site").value,
+    target: num(id("target")), cpMax: num(id("cpmax")), ceAwake: num(id("awake")), conc: num(id("conc")),
+    volPresent: num(id("vol")), maxVolume: num(id("maxvol")), syringe: `${id("maker").value},${id("size").value}`,
+    custom: null, tpeakAdjust: id("tpchk").checked ? num(id("tpo")) : null,
+  };
+  if (F2.custom[i]) { c.custom = {}; for (const k of ["v1", "k10", "k12", "k13", "k21", "k31", "ke0"]) c.custom[k] = num(id(k)); }
+  return c;
+}
+async function preview(i) {
+  const j = await post("/api/preview", {pump: i + 1, cfg: gather(i)});
+  if (j.ok) { fillParams(i, j.model); $("drugErr").textContent = ""; }
+  else $("drugErr").textContent = `Pump${i + 1}: ${j.msg}`;
+}
+$("drugOk").onclick = async () => {
+  const errs = [];
+  for (let i = 0; i < D.pumps.length; i++) {
+    const j = await post("/api/config", {pump: i + 1, cfg: gather(i)});
+    if (!j.ok) errs.push(`Pump${i + 1}: ${j.msg}`);
+  }
+  if (errs.length) { $("drugErr").textContent = errs.join("\n"); return; }
+  $("dlgDrug").close(); say("설정 적용"); tick();
+};
+$("drugCancel").onclick = () => $("dlgDrug").close();
+$("profSave").onclick = () => {
+  const name = prompt("프로필 이름"); if (!name) return;
+  const all = JSON.parse(localStorage.getItem("as50tci.profiles") || "{}");
+  all[name] = D.pumps.map((_, i) => Object.assign(gather(i), {custom: F2.custom[i] ? gather(i).custom : null}));
+  localStorage.setItem("as50tci.profiles", JSON.stringify(all)); say(`프로필 저장: ${name}`);
+};
+$("profLoad").onclick = () => {
+  const all = JSON.parse(localStorage.getItem("as50tci.profiles") || "{}");
+  const names = Object.keys(all); if (!names.length) { $("drugErr").textContent = "저장된 프로필이 없습니다"; return; }
+  const name = prompt("불러올 프로필: " + names.join(", "), names[0]); if (!name || !all[name]) return;
+  all[name].forEach((c, i) => { if (i < D.pumps.length) { fillColumn(i, c, D.pumps[i]); preview(i); } });
+  const pt = all[name][0].patient; $("pt_id").value = pt.id || ""; $("pt_age").value = pt.age; $("pt_sex").value = pt.sex; $("pt_weight").value = pt.weight; $("pt_height").value = pt.height; $("pt_scr").value = pt.scr ?? "";
+};
+
+// ---- Ctrl+S
+function openSyr() {
+  const P = D.pumps[active], m = D.meta, [mk, sz] = P.cfg.syringe.split(",");
+  $("syrTitle").textContent = `Switch syringe (Ctrl+S) · Pump${active + 1} · ${P.drugName}`;
+  $("syrMaker").innerHTML = Object.entries(m.syringeMakers).map(([k, v]) => `<option value="${k}">${v} (${k})</option>`).join(""); $("syrMaker").value = mk;
+  const sizes = m.syringeSizes.includes(+sz) ? m.syringeSizes : m.syringeSizes.concat([+sz]);
+  $("syrSize").innerHTML = sizes.map(s => `<option value="${s}">${s}</option>`).join(""); $("syrSize").value = sz;
+  $("syrConc").value = P.cfg.conc; $("syrConcU").textContent = `${P.massUnits}/mL`; $("syrVol").value = P.cfg.volPresent ?? ""; $("syrErr").textContent = "";
+  $("dlgSyr").showModal();
+}
+$("syrOk").onclick = async () => {
+  const v = $("syrVol").value.trim();
+  const j = await run("/api/syringe", {syringe: `${$("syrMaker").value},${$("syrSize").value}`, conc: parseFloat($("syrConc").value), volPresent: v === "" ? null : parseFloat(v)});
+  if (!j.ok) { $("syrErr").textContent = j.msg; return; }
+  $("dlgSyr").close();
+};
+$("syrCancel").onclick = () => $("dlgSyr").close();
+
+// ---- F11
+const EVENTS = ["Preoxygenation", "N2O off", "LOC", "Reversal", "N2O on", "Conscious", "Intubation", "Extubation", "Bench check", "Other"];
+$("evtRadios").innerHTML = EVENTS.map(e => `<label><input type="radio" name="evt" value="${e}">${e}</label>`).join("");
+function openEvt() {
+  $("evtTime").textContent = new Date().toLocaleString();
+  document.querySelectorAll('input[name="evt"]').forEach(r => r.checked = false);
+  ["evtSign", "evtDrug", "evtAmt", "evtText"].forEach(k => $(k).value = ""); $("evtErr").textContent = "";
+  $("dlgEvt").showModal();
+}
+$("evtOk").onclick = async () => {
+  const r = document.querySelector('input[name="evt"]:checked');
+  const ev = {type: r ? r.value : null, sign: $("evtSign").value || null, drug: $("evtDrug").value || null,
+    amount: $("evtAmt").value || null, unit: $("evtAmt").value ? $("evtUnit").value : null, text: $("evtText").value || null};
+  if (!ev.type && !ev.sign && !ev.drug && !ev.text) { $("evtErr").textContent = "기록할 내용을 고르세요"; return; }
+  const j = await run("/api/event", ev);
+  if (!j.ok) { $("evtErr").textContent = j.msg; return; }
+  $("dlgEvt").close();
+};
+$("evtCancel").onclick = () => $("dlgEvt").close();
+
+// ---- F12
+let histTab = "ev";
+function openHist() {
+  $("histLinks").innerHTML = D.pumps.map((P, i) => `<a href="/api/csv?pump=${i + 1}" download>Pump${i + 1} CSV</a>`).join(" · ");
+  renderHist(); $("dlgHist").showModal();
+}
+function renderHist() {
+  document.querySelectorAll("#dlgHist .tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === histTab));
+  if (histTab === "ev") {
+    const rows = [];
+    D.pumps.forEach((P, i) => (P.events || []).forEach(e => rows.push([e.elapsed, `Pump${i + 1}`, e])));
+    rows.sort((a, b) => a[0] - b[0]);
+    $("histBody").innerHTML = rows.length ? `<table class="h"><tr><th>시각</th><th>경과 (min)</th><th>펌프</th><th>이벤트</th><th>징후</th><th>약물</th><th>내용</th></tr>` +
+      rows.map(([el, pn, e]) => `<tr><td>${esc(e.t.slice(11, 19))}</td><td>${fmt(el / 60)}</td><td>${pn}</td><td>${esc(e.type || "")}</td><td>${esc(e.sign || "")}</td><td>${esc((e.drug || "") + (e.amount ? ` ${e.amount} ${e.unit || ""}` : ""))}</td><td>${esc(e.text || "")}</td></tr>`).join("") + "</table>" : "이벤트 없음 (F11로 기록)";
+  } else if (histTab === "log") {
+    $("histBody").innerHTML = D.pumps.map((P, i) => `<h4>Pump${i + 1} · ${esc(P.logPath || "")}</h4><div class="log">${(P.log || []).map(l => `<div class="${l.level}">${esc(l.t.slice(11, 19))} ${esc(l.msg)}</div>`).join("")}</div>`).join("");
+  } else {
+    $("histBody").innerHTML = `<table class="h"><tr><th></th>${D.pumps.map((_, i) => `<th>Pump${i + 1}</th>`).join("")}</tr>` +
+      [["약물", P => P.drugName], ["모델", P => esc(P.model.label)], ["상태", P => STATE[P.state] || P.state], ["경과 (min)", P => fmt(P.sinceStart / 60)],
+       ["총량", P => `${fmt(P.dose, 1)} ${P.massUnits}`], ["모델 부피 / TVI (mL)", P => `${fmt(P.modelMl)} / ${P.pump.tvi === null ? "----" : fmt(P.pump.tvi)}`],
+       ["Cp / Ce", P => `${fmt(P.cp, 3)} / ${fmt(P.ce, 3)} ${P.units}`], ["Wake up (min)", P => P.wakeMin === null ? "–" : fmt(P.wakeMin)], ["로그", P => esc(P.logPath || "")]]
+        .map(([k, f]) => `<tr><td>${k}</td>${D.pumps.map(P => `<td>${P.state === "connecting" ? "–" : f(P)}</td>`).join("")}</tr>`).join("") + "</table>";
+  }
+}
+document.querySelectorAll("#dlgHist .tabs button").forEach(b => b.onclick = () => { histTab = b.dataset.tab; renderHist(); });
+$("histClose").onclick = () => $("dlgHist").close();
+
+// ------------------------------------------------------------------ keys
+const KEYMAP = {F2: "f2", F4: "f4", F5: "start", F6: "pause", F7: "stop", F8: "reset", F11: "evt", F12: "hist"};
+const CTRLMAP = {e: "ce", p: "cp", s: "syr", b: "bolus", m: "cpmax", w: "awake"};
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && anyOpen()) {
+    const d = [...document.querySelectorAll("dialog")].find(x => x.open);
+    const ok = d && d.querySelector(".df .pri");
+    if (ok && e.target.tagName !== "TEXTAREA") { e.preventDefault(); ok.click(); }
+    return;
+  }
+  if (anyOpen()) return;
+  let a = null;
+  if (KEYMAP[e.key] && !e.ctrlKey && !e.metaKey && !e.altKey) a = KEYMAP[e.key];
+  else if (e.ctrlKey && !e.metaKey && !e.altKey && CTRLMAP[e.key.toLowerCase()]) a = CTRLMAP[e.key.toLowerCase()];
+  if (a) { e.preventDefault(); act(a); }
+});
+
+buildToolbar();
+window.addEventListener("resize", () => D && D.pumps.forEach((P, i) => P.state !== "connecting" && drawPump(i, P)));
+setInterval(tick, 1000); tick();
+</script>
+</body>
+</html>

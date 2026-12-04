@@ -1,0 +1,11 @@
+# run output: bench logs may hold case details, never commit them
+logs/
+tci/logs/
+# local copies, bundles and caches
+*.zip
+__pycache__/
+*.pyc
+.venv/
+venv/
+.DS_Store
+*.nosync

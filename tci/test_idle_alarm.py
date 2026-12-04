@@ -1,0 +1,142 @@
+"""Dry-run check of the PUMP IS IDLE handling (SILENCE) with the simulated AS50 (no hardware).
+
+Usage: python3 test_idle_alarm.py        (about 1.5 min; logs go to a temporary folder)
+Checks: the idle tone stays short while TCI holds the pump stopped (before F5, waitingForPeak,
+F6, F7), also when the IDLE bit stays set; SILENCE is never sent while another tone condition
+is set, the pump runs, or a FAULT is latched (occlusion, volume cap). STOP lag: STATUS keeps
+RUNNING for 2-4 s after an ACKed STOP on the bench (2026-12-04); that must not latch a FAULT, a
+restart in that window waits, and a pump still RUNNING 8 s after STOP still faults.
+Fail-safe (bench ERROR M016015): when the pump goes silent mid-infusion, the model stops counting
+infusion from its last answer (no phantom volume, Cp stops rising) and a FAULT follows.
+"""
+import argparse
+import io
+import contextlib
+import os
+import sys
+import tempfile
+import threading
+import time
+
+TCI = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, TCI)
+sys.path.insert(0, os.path.dirname(TCI))
+os.chdir(TCI)
+
+import tci_as50 as T          # noqa: E402
+from sim_as50 import SimAS50  # noqa: E402
+
+T.HERE = tempfile.mkdtemp(prefix="as50_idle_test_")   # keep test logs out of logs/
+
+SPEED = 40.0
+
+
+def make_args(**kw):
+    a = argparse.Namespace(backend="local", server="", interval=10.0, latency=1.5, max_rate=438.0,
+                           max_volume=20.0, minutes=None, n_pumps=1, term_every=1e9, remote_wait=30,
+                           idle_silence=True)
+    for k, v in kw.items():
+        setattr(a, k, v)
+    return a
+
+
+def cfg(max_volume=20.0):
+    return {"patient": {"id": "", "age": 50, "sex": "male", "weight": 70, "height": 170, "scr": None},
+            "model": "propofol:schnider", "drug": "propofol", "site": "effect", "target": 3.0,
+            "cpMax": None, "ceAwake": 1.0, "conc": 10.0, "volPresent": None, "maxVolume": max_volume,
+            "syringe": "T,60", "custom": None, "tpeakAdjust": None}
+
+
+def run(script, sticky=False, silence=True, alarm_after=None, max_volume=20.0, label="", stop_lag=3.0,
+        failsafe_after=None):
+    clock = T.Clock(SPEED)
+    sim = SimAS50(reply_delay=0.15 / SPEED, clock=clock.mono, idle_sticky=sticky, alarm_after=alarm_after,
+                  stop_lag=stop_lag, failsafe_after=failsafe_after)
+    a = make_args(idle_silence=silence, max_volume=max_volume)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        c = T.Controller(a, sim, clock, 1, cfg(max_volume), "SIM")
+        c.setup_pump()
+        th = threading.Thread(target=c.run, daemon=True)
+        th.start()
+        while not c.ready:
+            time.sleep(0.01)
+        marks = []
+        for step in script:
+            kind, arg, wait_s = step
+            if kind is not None:
+                ok, msg = c.request(kind, *arg)
+            sil0, tone0 = sim.n_silence, sim.idle_tone_s
+            time.sleep(wait_s / SPEED)
+            marks.append((kind, arg, wait_s, round(sim.idle_tone_s - tone0, 2), sim.n_silence - sil0,
+                          "RUNNING" in sim.flags, c.fault))
+        c.request("quit")
+        th.join(5)
+    log = out.getvalue()
+    print(f"== {label}: idle raises {sim.idle_raises}, idle tone {sim.idle_tone_s:.1f} s, "
+          f"SILENCE {sim.n_silence}, SILENCE with other tone/running {sim.silence_bad}, fault {c.fault!r}")
+    for m in marks:
+        print("   step", m)
+    return sim, c, log
+
+
+def main():
+    # 1) normal TCI day: wait before F5, waitingForPeak stop, pause, stop
+    day = [
+        (None, (), 150),                          # before F5: Standby > 2 min
+        ("target", (3.0, "effect"), 120),         # TCI runs
+        ("target", (1.0, "effect"), 300),         # below the peak: pump stops (waitingForPeak)
+        ("target", (3.0, "effect"), 60),
+        ("pause", (), 150),                       # F6
+        ("start", (), 40),                        # F5 resume
+        ("stop", (), 150),                        # F7
+    ]
+    s_on, c_on, log_on = run(day, label="silence ON, IDLE bit clears on PRIST")
+    s_off, _, _ = run(day, silence=False, label="silence OFF (--no-idle-silence), baseline")
+    s_st, _, log_st = run(day, sticky=True, label="silence ON, IDLE bit sticky (worst case)")
+    assert s_on.silence_bad == 0 and s_st.silence_bad == 0
+    assert s_off.n_silence == 0
+    per_raise_on = s_on.idle_tone_s / max(1, s_on.idle_raises)
+    per_raise_st = s_st.idle_tone_s / max(1, s_st.idle_raises)
+    print(f"   tone per raise: ON {per_raise_on:.2f} s, sticky {per_raise_st:.2f} s, OFF "
+          f"{s_off.idle_tone_s / max(1, s_off.idle_raises):.1f} s")
+    assert per_raise_on < T.POLL_S + 1.0 and per_raise_st < T.POLL_S + 1.5, "idle tone not kept short"
+    assert "PUMP IS IDLE while stopped on purpose" in log_on
+
+    # 2) occlusion: pump leaves REMOTE, FAULT; no SILENCE afterwards
+    occl = [("target", (3.0, "effect"), 60), (None, (), 200)]
+    s_oc, c_oc, _ = run(occl, alarm_after=30, label="occlusion 30 s after start")
+    assert c_oc.fault and "BLOCKED" in c_oc.fault, c_oc.fault
+    assert s_oc.silence_bad == 0
+    # 3) software FAULT (volume cap) with the pump still in REMOTE: idle tone left on as a reminder
+    cap = [("target", (3.0, "effect"), 400), (None, (), 200)]
+    s_cap, c_cap, log_cap = run(cap, max_volume=3.0, label="volume cap 3 mL -> FAULT, pump still REMOTE")
+    assert c_cap.fault and "volume cap" in c_cap.fault, c_cap.fault
+    assert s_cap.silence_bad == 0
+    assert s_cap.idle_tone_s > 100, "idle tone should sound while a FAULT is latched"
+
+    # 4) STOP lag: bolus ends with STOP, target set right after; target lowered (STOP) and raised 1 s later
+    lag = [("bolus", (20.0,), 17.5), ("target", (3.0, "effect"), 40), ("target", (0.5, "effect"), 1),
+           ("target", (3.0, "effect"), 40), ("stop", (), 2), ("start", (), 30), ("stop", (), 20)]
+    for lag_s in (3.0, 5.0):
+        s_l, c_l, log_l = run(lag, stop_lag=lag_s, label=f"STOP lag {lag_s:g} s")
+        assert c_l.fault is None, c_l.fault
+        assert "RUNNING cleared" in log_l, "lag not seen"
+        if lag_s > T.STOP_RESEND_S:
+            assert "STOP sent again" in log_l
+    s_x, c_x, _ = run(lag[:2] + [(None, (), 30)], stop_lag=12.0, label="STOP lag 12 s (stuck pump)")
+    assert c_x.fault and "after STOP" in c_x.fault, c_x.fault
+
+    # 5) fail-safe mid-loading (bench ERROR M016015): pump silent from 30 s after the start
+    s_f, c_f, log_f = run([("target", (3.0, "effect"), 120)], failsafe_after=30.0, label="fail-safe 30 s after start")
+    assert c_f.fault and "stopped answering" in c_f.fault, c_f.fault
+    gap = c_f.model_ml() - (s_f.tvi or 0.0)
+    print(f"   model {c_f.model_ml():.3f} mL vs pump TVI {s_f.tvi:.3f} mL (difference {gap:+.3f} mL)")
+    assert abs(gap) < 0.6, "model counted infusion after the pump went silent"
+    assert any(h.get("source") == "as50-noreply" for h in c_f.history)
+    assert "no infusion counted" in log_f
+    print("ALL IDLE CHECKS OK")
+
+
+if __name__ == "__main__":
+    main()
