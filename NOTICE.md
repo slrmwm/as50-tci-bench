@@ -54,7 +54,7 @@ Copyright (c) 2026 Steven L. Shafer
 
 ## 4. Baxter Auto Syringe AS50 매뉴얼
 
-통신 규약과 알람 처리는 Programmer's Manual AS3AB3008 Rev.0, Operator's Manual 07-19-B3-430, Service Manual AS3AB3001 Rev.A의 쪽수를 근거로 적었습니다. 매뉴얼 파일은 저작권 때문에 이 저장소에 넣지 않습니다.
+통신 규약과 알람 처리는 Programmer's Manual AS3AB3008, Operator's Manual 07-19-B3-430, Service Manual AS3AB3001의 쪽수를 근거로 적었습니다. 세 매뉴얼은 `docs/manuals/`에 있습니다. **Baxter Healthcare Corporation의 저작물이며 MIT 라이선스 대상이 아닙니다.** 저장소 소유자의 개인 참고용으로 비공개 저장소에만 두며, 저장소를 공개하기 전에 이 폴더를 git 기록에서 지워야 합니다(`docs/manuals/README.md`).
 
 ## 상표와 관계
 

@@ -49,6 +49,7 @@ python3 test_idle_alarm.py
 | `tci/status.html` | 상태 화면 |
 | `tci/sim_as50.py` | 가상 AS50 |
 | `tci/test_*.py`, `tci/fixtures/` | stanpumpR 결과 대조, 대기 알람·무응답 시험 |
+| `docs/manuals/` | Baxter AS50 Programmer's·Operator's·Service Manual (Baxter 저작물, 비공개 참고용, MIT 아님) |
 
 자세한 사용법, 안전 장치, 실기 결과, 매뉴얼 쪽수 근거는 [`tci/README_TCI.md`](tci/README_TCI.md)에 있습니다.
 
@@ -58,6 +59,7 @@ python3 test_idle_alarm.py
 - **알고리즘:** [stanpumpR](https://github.com/StevenLShafer/stanpumpR) (MIT, © 2019-2026 Steven L. Shafer and contributors). `tci_engine.py`는 `R/tci.R`, `R/tci-api.R`의 이식입니다.
 - **검증 픽스처:** [FauxTCI](https://github.com/StevenLShafer/FauxTCI) (MIT, © 2026 Steven L. Shafer).
 - **UI/UX:** 상태 화면의 배치와 단축키 구조는 **아산펌프(Asan Pump) 2.1.5에서 차용**했습니다. 인터페이스를 참고했을 뿐 아산펌프의 코드·그림·설정 파일은 포함하지 않습니다.
-- 자세한 내용과 라이선스 원문은 [NOTICE.md](NOTICE.md)에 있습니다. Baxter 매뉴얼은 저작권 때문에 포함하지 않습니다.
+- **AS50 매뉴얼:** `docs/manuals/`의 세 매뉴얼은 Baxter의 저작물로, MIT 라이선스에 들어가지 않습니다. 비공개 참고용이며, **저장소를 공개하기 전에 git 기록에서 지워야 합니다**([docs/manuals/README.md](docs/manuals/README.md)).
+- 자세한 내용과 라이선스 원문은 [NOTICE.md](NOTICE.md)에 있습니다.
 
 이 프로젝트는 Baxter, stanpumpR·FauxTCI 저자, 아산펌프 개발진과 관계가 없습니다.

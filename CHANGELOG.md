@@ -2,6 +2,10 @@
 
 버전 형식은 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다. 실기 검증을 마치지 않은 벤치 시험용이라 0.x로 둡니다. 버전 번호는 `tci/tci_as50.py`의 `__version__`에 있고, 터미널 첫 줄, 상태 화면 제목줄, 로그 첫 줄(`version`)에 찍힙니다.
 
+## [Unreleased]
+
+- `docs/manuals/`에 Baxter AS50 Programmer's·Operator's·Service Manual 추가(Baxter 저작물, 비공개 참고용, MIT 대상 아님).
+
 ## [0.3.0] - 2026-12-04
 
 실기 물 시험(Mac Studio, AS50 펌웨어 V7.01.05)에서 나온 문제를 고친 판입니다.
