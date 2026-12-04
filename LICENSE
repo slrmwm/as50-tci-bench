@@ -1,8 +1,8 @@
 MIT License
 
 Copyright (c) 2026 Juseok Oh
-Portions Copyright (c) 2019-2026 Steven L. Shafer and contributors (stanpumpR)
-Portions Copyright (c) 2026 Steven L. Shafer (FauxTCI)
+Copyright (c) 2019-2026 Steven L. Shafer and contributors (stanpumpR: tci/tci_engine.py, tci/tci_pk.py)
+Copyright (c) 2026 Steven L. Shafer (FauxTCI: tci/fixtures/)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
