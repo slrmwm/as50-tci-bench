@@ -9,6 +9,19 @@ Baxter Auto Syringe AS50 시린지 펌프를 Mac에서 RS-232로 제어해 목�
 
 현재 버전: **0.5.0** ([CHANGELOG](CHANGELOG.md))
 
+![프로포폴 Schnider 효과처 TCI: 목표 3에서 2.5 mcg/mL로 낮춤, BIS 기록이 그래프 세로선으로 표시됨](docs/screenshots/01-main-one-pump.png)
+
+## 화면
+
+0.5.0을 가상 펌프(`--sim --speed 20`)로 돌려 1440×900 브라우저 창에서 찍었습니다. 물 시험용 가상 값이며 환자 정보는 없습니다. 맨 위 그림은 프로포폴 Schnider 효과처 목표 3 → 2.5 mcg/mL, LOC·Intubation·BIS 기록, 60분 시간 창입니다.
+
+| | |
+|---|---|
+| <img src="docs/screenshots/09-two-pumps.png" width="430"><br>**펌프 2대**: 프로포폴 + 레미펜타닐. 펌프마다 그래프와 수치 패널 | <img src="docs/screenshots/03-bis-f9.png" width="430"><br>**BIS 버튼(오른쪽 아래, F9)**: 숫자 → Enter. 펌프 2대면 두 기록지에 각 펌프의 Ce와 같이 |
+| <img src="docs/screenshots/02-pump-reset-banner.png" width="430"><br>**펌프 초기화**: 지난 세션의 TVI·속도·VTBI가 남은 펌프를 노란 띠로 알림 | <img src="docs/screenshots/07-time-window.png" width="430"><br>**시간 창 15/30/60분·전체**: ◀▶로 지난 기록 보기, 「지금으로」 |
+| <img src="docs/screenshots/04-event-f11.png" width="430"><br>**이벤트 기록(F11)**: BIS, 이벤트 종류, 징후·약물·메모 | <img src="docs/screenshots/05-history-f12.png" width="430"><br>**기록 표(F12)**: 기록 순간의 BIS와 모델 Ce, 기록지 CSV |
+| <img src="docs/screenshots/06-drug-info-f2.png" width="430"><br>**약물 정보(F2)**: 환자·약물·모델·PK 파라미터·tPeak | <img src="docs/screenshots/08-add-pump-2.png" width="430"><br>**펌프 2 연결**: 실행 중에 두 번째 펌프를 붙임(물만 확인) |
+
 ## 빠른 시작
 
 Python 3.9+와 `pyserial`이 필요합니다(실기만). 시뮬레이션은 표준 라이브러리만 씁니다.
@@ -49,6 +62,7 @@ python3 test_idle_alarm.py
 | `tci/status.html` | 상태 화면 |
 | `tci/sim_as50.py` | 가상 AS50 |
 | `tci/test_*.py`, `tci/fixtures/` | stanpumpR 결과 대조, 대기 알람·무응답 시험 |
+| `docs/screenshots/` | 상태 화면 캡처(0.5.0, 가상 펌프) |
 | `docs/manuals/` | Baxter AS50 Programmer's·Operator's·Service Manual (Baxter 저작물, 비공개 참고용, MIT 아님) |
 
 자세한 사용법, 안전 장치, 실기 결과, 매뉴얼 쪽수 근거는 [`tci/README_TCI.md`](tci/README_TCI.md)에 있습니다.

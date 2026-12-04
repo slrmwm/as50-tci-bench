@@ -98,6 +98,7 @@ button.pri { background: var(--accent); color: #fff; border-color: transparent; 
 .u { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .badge { font-size: 11px; color: var(--warn-ink); background: var(--warn-bg); border-radius: 4px; padding: 0 5px; }
 .hint { color: var(--muted); font-size: 11px; margin-top: 4px; }
+#dlgBis .hint, #dlgEvt .hint, #dlgAdd .hint { max-width: 520px; }   /* keeps the small dialogs compact on wide screens */
 .radios { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin: 6px 0 10px; }
 .radios label { display: flex; gap: 6px; align-items: center; }
 table.h { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -429,7 +430,9 @@ function chart(cv, series, opt) {
   const ystep = niceStep(ymax / Math.max(1, Math.min(4, Math.floor((h - T - B) / 24))));   // fewer labels on short charts
   for (let y = 0; y <= ymax; y += ystep) { g.beginPath(); g.moveTo(L, Y(y)); g.lineTo(w - R, Y(y)); g.stroke(); g.fillText(+y.toFixed(3), 4, Y(y) + 4); }
   const xstep = niceStep((xmax - xmin) / 6);
-  for (let x = Math.ceil(xmin / xstep) * xstep; x <= xmax + 1e-9; x += xstep) { g.fillText(+x.toFixed(1) + " min", X(x) - 14, h - 5); }
+  for (let x = Math.ceil(xmin / xstep) * xstep; x <= xmax + 1e-9; x += xstep) {   // last label kept inside the chart
+    const s = +x.toFixed(1) + " min"; g.fillText(s, Math.min(X(x) - 14, w - g.measureText(s).width - 2), h - 5);
+  }
   g.save(); g.beginPath(); g.rect(L, 0, w - L - R, h); g.clip();
   if (opt.now !== undefined) { g.strokeStyle = css("--muted"); g.setLineDash([2, 3]); g.beginPath(); g.moveTo(X(opt.now), T); g.lineTo(X(opt.now), h - B); g.stroke(); g.setLineDash([]); }
   for (const l of hlines) {                 // set levels such as Ce_awake: dash-dot line across the chart
