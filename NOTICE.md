@@ -1,6 +1,6 @@
 # NOTICE: 출처와 제3자 라이선스
 
-이 저장소는 MIT 라이선스입니다(`LICENSE`). 아래 프로젝트에서 가져온 부분은 각자의 MIT 라이선스를 따르며, 그 저작권 표시와 허가문을 아래에 그대로 싣습니다.
+이 저장소는 MIT 라이선스입니다(`LICENSE`). 영문판은 [NOTICE.en.md](NOTICE.en.md)입니다. 아래 프로젝트에서 가져온 부분은 각자의 MIT 라이선스를 따르며, 그 저작권 표시와 허가문을 아래에 그대로 싣습니다.
 
 ## 1. stanpumpR (알고리즘·API)
 
@@ -54,7 +54,7 @@ Copyright (c) 2026 Steven L. Shafer
 
 ## 4. Baxter Auto Syringe AS50 매뉴얼
 
-통신 규약과 알람 처리는 Programmer's Manual AS3AB3008, Operator's Manual 07-19-B3-430, Service Manual AS3AB3001의 쪽수를 근거로 적었습니다. 세 매뉴얼은 `docs/manuals/`에 있습니다. **Baxter Healthcare Corporation의 저작물이며 MIT 라이선스 대상이 아닙니다.** 저장소 소유자의 개인 참고용으로 비공개 저장소에만 두며, 저장소를 공개하기 전에 이 폴더를 git 기록에서 지워야 합니다(`docs/manuals/README.md`).
+통신 규약과 알람 처리는 Programmer's Manual AS3AB3008, Operator's Manual 07-19-B3-430, Service Manual AS3AB3001의 쪽수를 근거로 적었습니다. **매뉴얼 원문은 Baxter Healthcare Corporation의 저작물이며 MIT 라이선스 대상이 아니므로 이 저장소에 싣지 않습니다.** 쪽수만 인용합니다.
 
 ## 상표와 관계
 
