@@ -7,7 +7,7 @@
 
 A controller that reproduces target-controlled infusion (TCI) with a Baxter Auto Syringe AS50 pump, driven from a Mac over RS-232. The calculation is a Python port of the [stanpumpR](https://github.com/StevenLShafer/stanpumpR) TCI algorithm (Shafer & Gregg 1992). The status-screen layout and shortcut keys borrow from Asan Pump 2.1.5.
 
-Current version: **0.5.0** ([CHANGELOG](CHANGELOG.md)) · [한국어 README](README.md) · [Detailed guide (Korean)](tci/README_TCI.md)
+Current version: **0.5.1** ([CHANGELOG](CHANGELOG.md)) · [한국어 README](README.md) · [Detailed guide (Korean)](tci/README_TCI.md)
 
 ![Propofol Schnider effect-site TCI: target lowered from 3 to 2.5 mcg/mL, BIS records shown as vertical lines](docs/screenshots/01-main-one-pump.png)
 
@@ -18,7 +18,7 @@ The screenshots were taken from the simulator (`--sim --speed 20`) in a 1440×90
 | | |
 |---|---|
 | <img src="docs/screenshots/09-two-pumps.png" width="430"><br>**Two pumps**: propofol + remifentanil, each with its own graphs and value panel | <img src="docs/screenshots/03-bis-f9.png" width="430"><br>**BIS button (bottom right, F9)**: type the number and press Enter. With two pumps, the record goes to both record sheets with each pump's Ce |
-| <img src="docs/screenshots/02-pump-reset-banner.png" width="430"><br>**Pump reset**: a pump still holding TVI, rate and VTBI from an earlier session shows a banner | <img src="docs/screenshots/07-time-window.png" width="430"><br>**Time window 15 / 30 / 60 min or whole case**: ◀ ▶ to look back, "back to now" |
+| <img src="docs/screenshots/02-pump-reset-banner.png" width="430"><br>**Pump reset**: a pump still holding TVI, rate and VTBI from an earlier session shows a banner | <img src="docs/screenshots/07-time-window.png" width="430"><br>**Time window 15 / 30 / 60 min or whole case**: ‹ › to look back, "back to now" |
 | <img src="docs/screenshots/04-event-f11.png" width="430"><br>**Event record (F11)**: BIS, event, signs, drug, amount, note | <img src="docs/screenshots/05-history-f12.png" width="430"><br>**Record table (F12)**: BIS and model Ce at each record, record-sheet CSV |
 | <img src="docs/screenshots/06-drug-info-f2.png" width="430"><br>**Drug information (F2)**: patient, drug, model, PK parameters, tPeak | <img src="docs/screenshots/08-add-pump-2.png" width="430"><br>**Add pump 2** while running (water check) |
 
@@ -59,7 +59,7 @@ python3 test_idle_alarm.py
 | `tci/status.html` | Status screen |
 | `tci/sim_as50.py` | Simulated AS50 |
 | `tci/test_*.py`, `tci/fixtures/` | Checks against stanpumpR results; idle-alarm and no-reply tests |
-| `docs/screenshots/` | Status-screen captures (0.5.0, simulated pump) |
+| `docs/screenshots/` | Status-screen captures (0.5.1, simulated pump) |
 
 Manual page numbers are cited in the code and documents. The AS50 manuals themselves are Baxter's copyright and are not included in this repository.
 
