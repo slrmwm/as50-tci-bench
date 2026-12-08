@@ -20,7 +20,7 @@ set -euo pipefail
 # Everything runs inside main(), called on the last line, so that `curl ... | bash` has read the whole
 # script before anything runs (a half-downloaded script does nothing).
 main() {
-  VERSION=0.6.0
+  VERSION=0.6.1
   REPO=slrmwm/as50-tci-bench
   DEST=${AS50_HOME:-$HOME/as50_tci}
   RULE=/etc/udev/rules.d/70-as50-tci-serial.rules

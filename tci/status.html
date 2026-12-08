@@ -193,6 +193,18 @@ table.h tr:hover td { background: var(--panel-2); }
 #dlgHist h4 { margin: 10px 0 4px; font-size: 13px; color: var(--ink-2); }
 .log { font: 12px/1.5 var(--font-mono); white-space: pre-wrap; max-height: 40vh; overflow: auto; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 6px 8px; }
 .log .warn { color: var(--warn-ink); } .log .fault { color: var(--bad-ink); font-weight: 700; }
+/* terminal record: what the terminal window prints, over the lower part of the charts (the value tiles stay
+   visible), so the status screen alone is enough when the terminal window is out of the way */
+.logpanel { position: fixed; z-index: 20; left: 14px; width: 60vw; bottom: 100px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: 0 8px 28px rgba(15, 23, 42, .28); display: flex; flex-direction: column; }
+.logpanel[hidden] { display: none; }
+.logpanel .lph { display: flex; align-items: center; gap: 10px; padding: 4px 10px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.logpanel .lph .hint { color: var(--muted); font-size: 12px; }
+.logpanel .lph button { margin-left: auto; min-height: 28px; padding: 2px 12px; }
+.logpanel .log { border: 0; border-radius: 0 0 var(--r-md) var(--r-md); max-height: none; height: clamp(120px, 30vh, 340px); margin: 0; padding: 4px 10px; }
+.log .pn { color: var(--muted); }
+button.msgbox { text-align: left; background: transparent; border: 1px solid transparent; border-radius: var(--r-sm); color: inherit; cursor: pointer; min-height: 0; }
+button.msgbox:hover { border-color: var(--line); background: var(--panel-2); }
+#tickerHint { color: var(--accent); font-size: 12px; font-weight: 650; }
 .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
 .tabs button { min-height: 30px; padding: 3px 14px; }
 .tabs button.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 700; }
@@ -239,6 +251,10 @@ table.h tr:hover td { background: var(--panel-2); }
 <div class="banner">BENCH / WATER ONLY — 환자 연결 금지 · NOT FOR PATIENT USE</div>
 <div class="titlebar"><b>AS50 TCI</b><span id="tVer" class="info"></span><span id="tMode" class="mode"></span><span id="tConn" class="conn"></span><span id="tPump" class="conn"></span><span id="tInfo" class="info"></span><button class="addp" id="addPump" style="display:none"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>펌프 2 연결</button></div>
 <div id="pumps"></div>
+<section class="logpanel" id="logPanel" hidden aria-label="터미널 기록">
+  <div class="lph"><b>터미널 기록</b><span class="hint" id="lpHint">터미널 창에 나온 알림·경고·명령 결과 · F10 또는 Esc로 닫기</span><button id="lpClose" type="button">닫기</button></div>
+  <div class="log" id="lpBody" role="log" aria-live="polite"></div>
+</section>
 <div class="toolbar" id="toolbar"></div>
 
 <!-- F2 drug information -->
@@ -495,10 +511,42 @@ const TOOLS = [            // [key, icon (or "=Text" for a text badge), label, a
 function buildToolbar() {
   $("toolbar").innerHTML = TOOLS.map(g => `<div class="grp">${g.map(([k, ic, lb, act]) =>
     `<button class="tb" id="tb_${act}" title="${k} ${lb}" data-act="${act}">${ic[0] === "=" ? `<span class="ic txt" aria-hidden="true">${ic.slice(1)}</span>` : svgIcon(ic)}<span class="ky">${k}</span><span class="lb">${lb}</span></button>`).join("")}</div>`).join("") +
-    `<div class="msgbox"><div id="msg" role="status" aria-live="polite">&nbsp;</div><div id="ticker"></div></div>` +
+    `<button type="button" class="msgbox" id="msgbox" title="F10 · 눌러서 터미널 기록 보기/닫기"><div id="msg" role="status" aria-live="polite">&nbsp;</div><div id="ticker"></div><div id="tickerHint">▲ 터미널 기록 (F10)</div></button>` +
     `<button class="bisbtn" id="tb_bis" title="F9 BIS 기록 (펌프 2대면 두 기록지에 같이)"><span class="bk">BIS</span><span class="bv" id="bisLast">–</span><span class="bt"><span id="bisAge">기록 없음</span><span>F9 · 입력</span></span></button>`;
   document.querySelectorAll(".tb").forEach(b => b.onclick = () => act(b.dataset.act));
   $("tb_bis").onclick = () => act("bis");
+  $("msgbox").onclick = () => toggleLog();
+}
+// ------------------------------------------------------------------ terminal record panel
+function toggleLog(open) {          // the choice is kept in this browser
+  const el = $("logPanel");
+  el.hidden = open === undefined ? !el.hidden : !open;
+  try { localStorage.setItem("as50.logOpen", el.hidden ? "0" : "1"); } catch (e) { /* private mode */ }
+  $("tickerHint").textContent = el.hidden ? "▲ 터미널 기록 (F10)" : "▼ 터미널 기록 닫기 (F10)";
+  if (!el.hidden) { placeLog(); renderLog(true); }
+}
+function placeLog() {                // over the chart column, just above the toolbar
+  const el = $("logPanel");
+  if (el.hidden) return;
+  const tb = $("toolbar").getBoundingClientRect();
+  const side = document.querySelector(".pump .side");
+  const sr = side && side.getBoundingClientRect();
+  const right = sr && sr.width > 0 && sr.left > 400 ? sr.left - 8 : innerWidth - 14;
+  el.style.bottom = Math.max(0, innerHeight - tb.top + 6) + "px";
+  el.style.width = Math.max(320, right - 14) + "px";
+}
+function renderLog(toEnd) {
+  const el = $("logPanel");
+  if (el.hidden || !D) return;
+  const box = $("lpBody");
+  const atEnd = toEnd || box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+  const two = D.pumps.length > 1;
+  const rows = [];
+  D.pumps.forEach(P => (P.log || []).forEach(l => rows.push([l.t, P.name, l])));
+  rows.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  box.innerHTML = rows.slice(-160).map(([t, name, l]) =>
+    `<div class="${esc(l.level || "info")}">${esc(t.slice(11, 19))}${two ? ` <span class="pn">${esc(name)}</span>` : ""} ${esc(l.msg)}</div>`).join("") || '<div class="pn">아직 기록이 없습니다.</div>';
+  if (atEnd) box.scrollTop = box.scrollHeight;
 }
 
 // ------------------------------------------------------------------ charts
@@ -661,6 +709,7 @@ function render() {
   $("bisAge").textContent = lb ? `${lb.t.slice(11, 16)} · ${fmt(Math.max(0, nowT - Date.parse(lb.t)) / 60000, 0)}분 전` : "기록 없음";
   $("addPump").style.display = D.pumps.length < (m.maxPumps || 2) ? "" : "none";
   updateTools();
+  placeLog(); renderLog(false);
 }
 function pumpComm(P) {           // [text, ok|warn|bad] for the pump's own replies
   if (!P || P.state === "connecting") return ["펌프 연결 대기 (REMOTE CONTROL Y + LOCK)", "warn"];
@@ -1132,6 +1181,9 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (anyOpen()) return;
+  if (e.key === "F10" || (e.key === "Escape" && !$("logPanel").hidden)) {   // terminal record panel
+    e.preventDefault(); toggleLog(e.key === "F10" ? undefined : false); return;
+  }
   let a = null;
   if (KEYMAP[e.key] && !e.ctrlKey && !e.metaKey && !e.altKey) a = KEYMAP[e.key];
   else if (e.ctrlKey && !e.metaKey && !e.altKey && CTRLMAP[e.key.toLowerCase()]) a = CTRLMAP[e.key.toLowerCase()];
@@ -1139,6 +1191,9 @@ document.addEventListener("keydown", (e) => {
 });
 
 buildToolbar();
+$("lpClose").onclick = () => toggleLog(false);
+toggleLog((() => { try { return localStorage.getItem("as50.logOpen") === "1"; } catch (e) { return false; } })());
+window.addEventListener("resize", placeLog);
 window.addEventListener("resize", () => D && D.pumps.forEach((P, i) => P.state !== "connecting" && drawPump(i, P)));
 setInterval(tick, 1000); tick();
 </script>

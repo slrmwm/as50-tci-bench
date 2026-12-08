@@ -136,6 +136,7 @@ cd as50_tci/tci                          # 압축을 푼 위치
 | Ctrl+W | Ce_awake: 지금 멈추면 Ce가 이 값까지 내려가는 시간을 Wake up에 표시 |
 | F11 | 이벤트 기록(BIS 수동 입력, Preoxygenation, LOC, Intubation 등, 징후, 약물·용량, 메모). 기록 순간의 모델 Cp·Ce·Target을 같이 저장. 그래프에 세로선으로 표시, JSONL에 기록 |
 | F12 | 기록 보기: 이벤트 표(BIS·Ce 열), 로그, 요약(모델 부피 / TVI / 명령 부피), 펌프별 CSV와 기록지 CSV 내려받기 |
+| F10 / 아래 알림 칸 | 터미널 기록: 터미널 창에 나온 알림·경고·명령 결과를 그래프 위 칸에 띄움(펌프 2대면 펌프 이름과 같이). 다시 누르거나 Esc로 닫음. 열고 닫은 상태는 브라우저에 저장 |
 
 수치 패널: Target, Ce, Cp, Pump Rate(mL/h), Inf.Rate(mg/kg/h, ng/mL 약물은 mcg/kg/min), Elapsed Time(첫 시작 뒤), Total Dose, Ce_awake, Wake up, 부피 상한까지 남은 시간(5분 아래면 노란색), Decrement 50%(아래 줄 70%·80%).
 

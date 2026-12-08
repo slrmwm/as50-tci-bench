@@ -47,6 +47,7 @@ workstation, with keys:
      or start a new case when stopped)
   Ctrl+E effect-site target   Ctrl+P plasma target   Ctrl+S switch syringe
   Ctrl+B bolus   Ctrl+M Cp_max   Ctrl+W Ce_awake    F11 event recorder   F12 history
+  F10 terminal record (the terminal's notices, warnings and command results)
 
 Terminal: a status line every few seconds; commands on stdin (active pump)
   t 3.5 [plasma|effect]   new target (0 stops)      stop    stop now (target 0)
@@ -97,7 +98,7 @@ import tci_pk as P                              # noqa: E402
 from as50 import (ALARM_FLAGS, TONE_FLAGS, AS50Error, AS50Reject, AS50Timeout,  # noqa: E402
                   decode_status, fmt_rate)
 
-__version__ = "0.6.0"                          # see ../CHANGELOG.md
+__version__ = "0.6.1"                          # see ../CHANGELOG.md
 BANNER = "BENCH / WATER ONLY - NOT FOR PATIENT USE"
 EVENT_FIELDS = ("type", "sign", "drug", "amount", "unit", "text", "bis")   # F11 record (bis: typed by hand)
 

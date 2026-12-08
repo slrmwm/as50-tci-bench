@@ -7,7 +7,7 @@
 
 Baxter Auto Syringe AS50 시린지 펌프를 Mac 또는 Linux 노트북에서 RS-232로 제어해 목표농도조절주입(TCI)을 재현하는 컨트롤러입니다. 계산은 [stanpumpR](https://github.com/StevenLShafer/stanpumpR) TCI 알고리즘(Shafer–Gregg 1992)을 Python으로 옮긴 엔진이 하고, 화면 구성과 단축키는 아산펌프 2.1.5를 참고했습니다.
 
-현재 버전: **0.6.0** ([CHANGELOG](CHANGELOG.md)) · [English README](README.en.md)
+현재 버전: **0.6.1** ([CHANGELOG](CHANGELOG.md)) · [English README](README.en.md)
 
 ![프로포폴 Schnider 효과처 TCI: 목표 3에서 2.5 mcg/mL로 낮춤, BIS 기록이 그래프 세로선으로 표시됨](docs/screenshots/01-main-one-pump.png)
 
@@ -42,6 +42,8 @@ curl -fsSL https://raw.githubusercontent.com/slrmwm/as50-tci-bench/main/linux/in
 4. 앱 실행기(Omarchy: Super+Space)에 「AS50 TCI 실행」(실제 펌프)과 「AS50 TCI 연습」(가상 펌프)을 만듭니다.
 
 「AS50 TCI 실행」을 고르면 터미널 창(펌프 통신)이 뜨고, 프로그램이 준비되면 브라우저에 상태 화면이 열립니다. Mac의 `run_bench.command`와 같은 기본값(프로포폴 Schnider, 10 mg/mL, 50 mL)이고, 목표가 없으니 F5 전에는 주입하지 않습니다. 이미 실행 중이면 새로 띄우지 않고 창만 앞으로 가져옵니다. 어댑터는 처음 보이는 `/dev/ttyUSB*`·`/dev/ttyACM*`를 쓰고, 다른 포트는 `AS50_PORT=/dev/ttyUSB1 ~/as50_tci/linux/run_bench_linux.sh`로 고릅니다. 앱 항목 지우기: `bash ~/as50_tci/linux/uninstall.sh`.
+
+**한 화면으로 보기:** 터미널 창에 나오는 알림·경고·명령 결과는 상태 화면에서도 봅니다. 도구막대 오른쪽 알림 칸(「▲ 터미널 기록」)을 누르거나 F10을 누르면 그래프 위에 「터미널 기록」 칸이 열리고, 다시 누르거나 Esc로 닫습니다. 그래서 상태 화면만 크게 띄워 두면 됩니다. 터미널 창은 프로그램이 도는 곳이라 닫으면 안 됩니다(닫으면 프로그램이 끝남). Omarchy에서는 Super+Alt+S로 터미널 창을 스크래치패드로 치워 두고 Super+S로 다시 불러오고, 상태 화면은 Super+F로 전체 화면으로 볼 수 있습니다. 실제 펌프로 시작할 때는 물 확인(WATER) 입력을 터미널에서 먼저 합니다.
 
 ## 빠른 시작
 
