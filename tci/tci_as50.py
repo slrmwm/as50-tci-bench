@@ -97,7 +97,7 @@ import tci_pk as P                              # noqa: E402
 from as50 import (ALARM_FLAGS, TONE_FLAGS, AS50Error, AS50Reject, AS50Timeout,  # noqa: E402
                   decode_status, fmt_rate)
 
-__version__ = "0.5.1"                          # see ../CHANGELOG.md
+__version__ = "0.6.0"                          # see ../CHANGELOG.md
 BANNER = "BENCH / WATER ONLY - NOT FOR PATIENT USE"
 EVENT_FIELDS = ("type", "sign", "drug", "amount", "unit", "text", "bis")   # F11 record (bis: typed by hand)
 
@@ -273,6 +273,13 @@ def history_ml(history, t):
             cov += min(te, b) - max(ts, a)
         ml += r * (te - ts - cov) / 3600.0
     return ml
+
+
+def serial_ports():
+    """USB-RS232 adapters for '+ 펌프 2 연결': macOS cu.* names, Linux ttyUSB*/ttyACM* (pl2303, ftdi_sio,
+    ch341, cp210x, cdc_acm). Linux by-id links are skipped so one adapter is not listed twice."""
+    pats = ["/dev/cu.usbserial*", "/dev/cu.usbmodem*", "/dev/cu.PL2303*", "/dev/ttyUSB*", "/dev/ttyACM*"]
+    return sorted({p for pat in pats for p in glob.glob(pat)})
 
 
 def make_tracer(port, tag=""):
@@ -1723,11 +1730,10 @@ def make_handler(app, token: str):
                 self._send(200, ("\ufeff" + buf.getvalue()).encode("utf-8"), "text/csv",
                            {"Content-Disposition": f'attachment; filename="{os.path.basename(c.log_path)}_events.csv"'})
             elif u.path == "/api/ports":              # serial adapters for adding pump 2
-                used = {c.port_label for c in ctls}
-                found = sorted(set(glob.glob("/dev/cu.usbserial*") + glob.glob("/dev/cu.usbmodem*")
-                                   + glob.glob("/dev/cu.PL2303*")))
+                used = {os.path.realpath(c.port_label) for c in ctls}
+                found = serial_ports()
                 self._json(200, {"sim": bool(a.sim), "n": len(ctls), "max": MAX_PUMPS,
-                                 "ports": [{"port": x, "inUse": x in used} for x in found]})
+                                 "ports": [{"port": x, "inUse": os.path.realpath(x) in used} for x in found]})
             elif u.path == "/api/csv":
                 try:
                     c = ctls[int(q.get("pump", ["1"])[0]) - 1]
@@ -1976,7 +1982,7 @@ def main():
             else:
                 if not port:
                     return False, "연결할 시리얼 포트를 고르세요"
-                if any(c.port_label == port for c in ctls):
+                if any(os.path.realpath(c.port_label) == os.path.realpath(port) for c in ctls):
                     return False, f"{port}는 이미 쓰고 있습니다"
                 from as50 import AS50
                 try:

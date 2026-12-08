@@ -2,6 +2,24 @@
 
 버전 형식은 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다. 실기 검증을 마치지 않은 벤치 시험용이라 0.x로 둡니다. 버전 번호는 `tci/tci_as50.py`의 `__version__`에 있고, 터미널 첫 줄, 상태 화면 제목줄, 로그 첫 줄(`version`)에 찍힙니다.
 
+## [0.6.0] - 2026-12-08
+
+Linux 노트북(Omarchy)에서 한 번에 설치하고 앱 실행기에서 누르면 바로 뜨게 한 판입니다. 펌프 제어, 계산, 상태 화면은 바뀌지 않았습니다. Omarchy 4.0 가상머신(Try Omarchy 1.5.0, aarch64, Hyprland 0.57.2, Python 3.14)에서 설치(관리자 단계 포함: `python-pyserial` 설치, udev 규칙으로 `/dev/ttyUSB0`에 사용자 ACL `rw-`), 앱 실행기, 연습 모드를 시험했습니다.
+
+### 추가
+- **`linux/install.sh`**: 원클릭 설치기. `curl -fsSL …/linux/install.sh | bash` 한 줄이나 압축을 푼 폴더의 `bash linux/install.sh`로 실행합니다. 관리자 비밀번호는 한 번만 묻습니다.
+  - 프로그램을 `~/as50_tci`에 복사(`AS50_HOME`으로 바꿈). 다시 실행하면 업데이트, `tci/logs`는 남김.
+  - 배포판 패키지로 Python과 pyserial 설치(pacman `python-pyserial`, apt `python3-serial`, dnf `python3-pyserial`). 패키지로 못 넣으면 `~/as50_tci/venv`에 pip로.
+  - udev 규칙 `/etc/udev/rules.d/70-as50-tci-serial.rules`: 로그인한 사용자가 USB-RS232 어댑터(PL2303 `067b`, FTDI `0403`, CH340 `1a86`, CP210x `10c4`)를 다시 로그인하지 않고 열 수 있게 `uaccess` 태그를 붙입니다. 예비로 uucp(Arch)·dialout(Debian, Fedora) 그룹에도 넣습니다.
+  - 앱 실행기 항목 「AS50 TCI 실행」(실제 펌프)과 「AS50 TCI 연습」(가상 펌프), 아이콘.
+  - 스크립트 전체를 `main()` 안에 두어 `curl | bash`에서 끝까지 받은 뒤에만 실행합니다.
+- **`linux/run_bench_linux.sh`**: Mac `run_bench.command`의 Linux판. 터미널 창(xdg-terminal-exec, 없으면 ghostty·alacritty·kitty·foot 등)에서 프로그램을 띄우고, 웹 서버가 응답하면 상태 화면을 엽니다. 포트는 `AS50_PORT` 또는 처음 보이는 `/dev/ttyUSB*`·`/dev/ttyACM*`, 열 권한이 없으면 이유를 알려 줍니다. 이미 실행 중이면 두 번째 프로그램을 띄우지 않고, Hyprland에서는 터미널 창과 열려 있는 상태 화면 창을 앞으로 가져옵니다(새 탭을 늘리지 않음).
+- `linux/uninstall.sh`(앱 항목과 아이콘 삭제, 나머지 지우는 법 안내), `linux/as50-tci.svg`.
+- README 「Linux 노트북에 원클릭 설치」 절(한국어, 영어).
+
+### 고침
+- **펌프 2 연결 창의 포트 목록(Linux):** `/api/ports`가 macOS 이름(`/dev/cu.*`)만 찾아서 Linux에서는 목록이 비었습니다. `/dev/ttyUSB*`·`/dev/ttyACM*`도 찾고, 같은 어댑터를 두 이름으로 열지 않도록 실제 경로로 비교합니다(`tci_as50.py`의 `serial_ports()`). 펌프 제어 코드는 그대로입니다.
+
 ## [0.5.1] - 2026-12-07
 
 상태 화면(`tci/status.html`)을 읽기 쉽게 다시 꾸민 판입니다. 펌프 제어, 계산, API, 단축키는 바뀌지 않았습니다.

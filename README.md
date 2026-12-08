@@ -5,9 +5,9 @@
 >
 > **BENCH / WATER ONLY. NEVER CONNECT TO A PATIENT. Not validated for clinical use.**
 
-Baxter Auto Syringe AS50 시린지 펌프를 Mac에서 RS-232로 제어해 목표농도조절주입(TCI)을 재현하는 컨트롤러입니다. 계산은 [stanpumpR](https://github.com/StevenLShafer/stanpumpR) TCI 알고리즘(Shafer–Gregg 1992)을 Python으로 옮긴 엔진이 하고, 화면 구성과 단축키는 아산펌프 2.1.5를 참고했습니다.
+Baxter Auto Syringe AS50 시린지 펌프를 Mac 또는 Linux 노트북에서 RS-232로 제어해 목표농도조절주입(TCI)을 재현하는 컨트롤러입니다. 계산은 [stanpumpR](https://github.com/StevenLShafer/stanpumpR) TCI 알고리즘(Shafer–Gregg 1992)을 Python으로 옮긴 엔진이 하고, 화면 구성과 단축키는 아산펌프 2.1.5를 참고했습니다.
 
-현재 버전: **0.5.1** ([CHANGELOG](CHANGELOG.md)) · [English README](README.en.md)
+현재 버전: **0.6.0** ([CHANGELOG](CHANGELOG.md)) · [English README](README.en.md)
 
 ![프로포폴 Schnider 효과처 TCI: 목표 3에서 2.5 mcg/mL로 낮춤, BIS 기록이 그래프 세로선으로 표시됨](docs/screenshots/01-main-one-pump.png)
 
@@ -21,6 +21,27 @@ Baxter Auto Syringe AS50 시린지 펌프를 Mac에서 RS-232로 제어해 목�
 | <img src="docs/screenshots/02-pump-reset-banner.png" width="430"><br>**펌프 초기화**: 지난 세션의 TVI·속도·VTBI가 남은 펌프를 노란 띠로 알림 | <img src="docs/screenshots/07-time-window.png" width="430"><br>**시간 창 15/30/60분·전체**: ‹ › 버튼으로 지난 기록 보기, 「지금으로」 |
 | <img src="docs/screenshots/04-event-f11.png" width="430"><br>**이벤트 기록(F11)**: BIS, 이벤트 종류, 징후·약물·메모 | <img src="docs/screenshots/05-history-f12.png" width="430"><br>**기록 표(F12)**: 기록 순간의 BIS와 모델 Ce, 기록지 CSV |
 | <img src="docs/screenshots/06-drug-info-f2.png" width="430"><br>**약물 정보(F2)**: 환자·약물·모델·PK 파라미터·tPeak | <img src="docs/screenshots/08-add-pump-2.png" width="430"><br>**펌프 2 연결**: 실행 중에 두 번째 펌프를 붙임(물만 확인) |
+
+## Linux 노트북에 원클릭 설치 (Omarchy)
+
+Omarchy 4.0(Arch Linux, Hyprland)에 맞춰 만들고 Omarchy 가상머신에서 설치, 앱 실행기, 연습 모드, PL2303 어댑터 인식을 확인했습니다. Debian/Ubuntu·Fedora 계열도 같은 설치기로 깔리게 해 두었지만 시험하지는 않았습니다.
+
+터미널에 한 줄을 붙여 넣습니다.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/slrmwm/as50-tci-bench/main/linux/install.sh | bash
+```
+
+인터넷이 없는 곳에서는 [Releases](https://github.com/slrmwm/as50-tci-bench/releases)의 압축 파일을 USB로 옮겨 풀고 `bash linux/install.sh`를 실행합니다.
+
+설치기는 관리자 비밀번호를 한 번만 묻고 다음을 합니다. 다시 실행하면 업데이트되고, 이미 된 단계는 건너뜁니다.
+
+1. 프로그램을 `~/as50_tci`에 복사합니다. 기록(`tci/logs`)은 업데이트해도 남습니다.
+2. 배포판 패키지로 Python과 pyserial을 설치합니다(Omarchy·Arch: `python-pyserial`).
+3. USB-RS232 어댑터(PL2303, FTDI, CH340, CP210x)를 로그인한 사용자가 바로 열 수 있게 udev 규칙 `/etc/udev/rules.d/70-as50-tci-serial.rules`를 넣습니다. 다시 로그인할 필요가 없습니다.
+4. 앱 실행기(Omarchy: Super+Space)에 「AS50 TCI 실행」(실제 펌프)과 「AS50 TCI 연습」(가상 펌프)을 만듭니다.
+
+「AS50 TCI 실행」을 고르면 터미널 창(펌프 통신)이 뜨고, 프로그램이 준비되면 브라우저에 상태 화면이 열립니다. Mac의 `run_bench.command`와 같은 기본값(프로포폴 Schnider, 10 mg/mL, 50 mL)이고, 목표가 없으니 F5 전에는 주입하지 않습니다. 이미 실행 중이면 새로 띄우지 않고 창만 앞으로 가져옵니다. 어댑터는 처음 보이는 `/dev/ttyUSB*`·`/dev/ttyACM*`를 쓰고, 다른 포트는 `AS50_PORT=/dev/ttyUSB1 ~/as50_tci/linux/run_bench_linux.sh`로 고릅니다. 앱 항목 지우기: `bash ~/as50_tci/linux/uninstall.sh`.
 
 ## 빠른 시작
 
@@ -39,7 +60,7 @@ python3 tci_as50.py --sim --speed 10 --model propofol:schnider
 python3 tci_as50.py --port /dev/cu.usbserial-XXXX --model propofol:schnider --conc 10 --max-volume 50 --age 50 --weight 70 --height 170 --sex male
 ```
 
-또는 Finder에서 `tci/run_bench.command`를 더블클릭합니다.
+또는 Finder에서 `tci/run_bench.command`를 더블클릭합니다. Linux 포트 이름은 `/dev/ttyUSB0` 꼴입니다.
 
 검증 테스트:
 
@@ -62,6 +83,7 @@ python3 test_idle_alarm.py
 | `tci/status.html` | 상태 화면 |
 | `tci/sim_as50.py` | 가상 AS50 |
 | `tci/test_*.py`, `tci/fixtures/` | stanpumpR 결과 대조, 대기 알람·무응답 시험 |
+| `linux/` | Linux 설치기(`install.sh`), 실행기(`run_bench_linux.sh`), 아이콘, `uninstall.sh` |
 | `docs/screenshots/` | 상태 화면 캡처(0.5.1, 가상 펌프) |
 
 자세한 사용법, 안전 장치, 실기 결과, 매뉴얼 쪽수 근거는 [`tci/README_TCI.md`](tci/README_TCI.md)에 있습니다.

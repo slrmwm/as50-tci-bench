@@ -41,6 +41,7 @@
 | `test_idle_alarm.py` | 대기 알람(PUMP IS IDLE), STOP 뒤 RUNNING 지연, fail-safe 무응답, 속도 변경 때 흐름 끊김에 대한 TVI 맞추기를 가상 펌프로 확인 (몇 분, 마지막 줄 ALL IDLE CHECKS OK) |
 | `run_bench.command` | 실기 물 시험 실행기: Finder에서 더블클릭하면 Terminal 창(펌프 통신)과 상태 화면이 함께 뜸 |
 | `install_launcher.command` | 위 실행기를 누르는 버튼 앱 `~/Applications/AS50 TCI 실행.app`을 만듦(Dock에 끌어다 두면 한 번 클릭으로 실행). 이미 실행 중이면 창만 앞으로 가져옴. 폴더를 옮기면 다시 실행 |
+| `../linux/install.sh` | Linux(Omarchy) 노트북용 원클릭 설치기: pyserial, USB 어댑터 권한, 앱 실행기 항목 「AS50 TCI 실행」·「AS50 TCI 연습」. 실행기는 `../linux/run_bench_linux.sh`. 자세한 내용은 [README](../README.md) 「Linux 노트북에 원클릭 설치」 |
 | `logs/serial_<시각>.log` | 실기에서 펌프와 주고받은 모든 메시지(시각, TX/RX/TIMEOUT). fail-safe 직전 통신을 확인할 때 봄. `--no-trace`로 끔 |
 | 로그 시각 | `logs/tci_*.csv`·`.jsonl`·`serial_*.log`, 터미널, 상태 화면 기록이 모두 **Mac 현지 시각(KST)**입니다. CSV는 `2026-12-04 12:51:03.123`, jsonl은 `2026-12-04T12:51:03.123+09:00` 형식입니다. 실기 시작 때 인터넷 시간(time.apple.com, 안 되면 time.google.com)과 Mac 시계를 한 번 비교해 결과를 로그 첫 줄 `clock:`에 남기고, 0.5초 이상 어긋나면 모든 기록 시각을 그만큼 보정합니다. 인터넷이 안 되면 Mac 시계를 그대로 씁니다. `--no-clock-check`로 끔. 2026-12-04 12:50 이전 로그는 UTC(Z, 현지 시각 −9시간)입니다. 펌프로 보내는 dosing history는 엔진 규약대로 UTC로 둡니다 |
 | `../as50.py` | 기존 AS50 RS-232 드라이버 (한 단계 위 폴더에 있어야 함) |

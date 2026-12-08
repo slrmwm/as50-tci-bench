@@ -5,9 +5,9 @@
 >
 > **BENCH / WATER ONLY. NEVER CONNECT TO A PATIENT. Not validated for clinical use.**
 
-A controller that reproduces target-controlled infusion (TCI) with a Baxter Auto Syringe AS50 pump, driven from a Mac over RS-232. The calculation is a Python port of the [stanpumpR](https://github.com/StevenLShafer/stanpumpR) TCI algorithm (Shafer & Gregg 1992). The status-screen layout and shortcut keys borrow from Asan Pump 2.1.5.
+A controller that reproduces target-controlled infusion (TCI) with a Baxter Auto Syringe AS50 pump, driven from a Mac or a Linux laptop over RS-232. The calculation is a Python port of the [stanpumpR](https://github.com/StevenLShafer/stanpumpR) TCI algorithm (Shafer & Gregg 1992). The status-screen layout and shortcut keys borrow from Asan Pump 2.1.5.
 
-Current version: **0.5.1** ([CHANGELOG](CHANGELOG.md)) · [한국어 README](README.md) · [Detailed guide (Korean)](tci/README_TCI.md)
+Current version: **0.6.0** ([CHANGELOG](CHANGELOG.md)) · [한국어 README](README.md) · [Detailed guide (Korean)](tci/README_TCI.md)
 
 ![Propofol Schnider effect-site TCI: target lowered from 3 to 2.5 mcg/mL, BIS records shown as vertical lines](docs/screenshots/01-main-one-pump.png)
 
@@ -21,6 +21,27 @@ The screenshots were taken from the simulator (`--sim --speed 20`) in a 1440×90
 | <img src="docs/screenshots/02-pump-reset-banner.png" width="430"><br>**Pump reset**: a pump still holding TVI, rate and VTBI from an earlier session shows a banner | <img src="docs/screenshots/07-time-window.png" width="430"><br>**Time window 15 / 30 / 60 min or whole case**: ‹ › to look back, "back to now" |
 | <img src="docs/screenshots/04-event-f11.png" width="430"><br>**Event record (F11)**: BIS, event, signs, drug, amount, note | <img src="docs/screenshots/05-history-f12.png" width="430"><br>**Record table (F12)**: BIS and model Ce at each record, record-sheet CSV |
 | <img src="docs/screenshots/06-drug-info-f2.png" width="430"><br>**Drug information (F2)**: patient, drug, model, PK parameters, tPeak | <img src="docs/screenshots/08-add-pump-2.png" width="430"><br>**Add pump 2** while running (water check) |
+
+## One-click install on a Linux laptop (Omarchy)
+
+Made for Omarchy 4.0 (Arch Linux, Hyprland). Installing, the app-launcher entries, the simulator and PL2303 adapter detection were checked in an Omarchy virtual machine. Debian/Ubuntu and Fedora should work with the same installer but are untested.
+
+Paste one line into a terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/slrmwm/as50-tci-bench/main/linux/install.sh | bash
+```
+
+Without internet, copy the archive from [Releases](https://github.com/slrmwm/as50-tci-bench/releases), unpack it and run `bash linux/install.sh`.
+
+The installer asks for the administrator password once. Running it again updates the program and skips steps already done.
+
+1. Copies the program to `~/as50_tci`. Records in `tci/logs` survive updates.
+2. Installs Python and pyserial from the distribution (Omarchy/Arch: `python-pyserial`).
+3. Adds the udev rule `/etc/udev/rules.d/70-as50-tci-serial.rules` so the logged-in user can open USB-RS232 adapters (PL2303, FTDI, CH340, CP210x) without logging in again.
+4. Adds "AS50 TCI 실행" (real pump) and "AS50 TCI 연습" (simulated pump) to the app launcher (Omarchy: Super+Space).
+
+"AS50 TCI 실행" opens a terminal window for pump communication and, once the program is up, the status screen in the browser. Defaults match the Mac `run_bench.command` (propofol Schnider, 10 mg/mL, 50 mL), and with no target nothing is infused before F5. If the program is already running, the entry brings its windows forward instead of starting a second one. The first `/dev/ttyUSB*` or `/dev/ttyACM*` is used; pick another with `AS50_PORT=/dev/ttyUSB1 ~/as50_tci/linux/run_bench_linux.sh`. Remove the entries with `bash ~/as50_tci/linux/uninstall.sh`.
 
 ## Quick start
 
@@ -58,6 +79,7 @@ python3 test_idle_alarm.py
 | `tci/tci_pk.py` | Drug models (Eleveld, Schnider, Marsh, Minto, Gepts, remimazolam) |
 | `tci/status.html` | Status screen |
 | `tci/sim_as50.py` | Simulated AS50 |
+| `linux/` | Linux installer (`install.sh`), launcher (`run_bench_linux.sh`), icon, `uninstall.sh` |
 | `tci/test_*.py`, `tci/fixtures/` | Checks against stanpumpR results; idle-alarm and no-reply tests |
 | `docs/screenshots/` | Status-screen captures (0.5.1, simulated pump) |
 
