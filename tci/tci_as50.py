@@ -6,8 +6,10 @@ the AS50 programmer's manual makes the user responsible for validating any
 remote-control software.
 
 What it does
-  * Every cycle (default 10 s) it sends a stanpumpR TCI API v1 request (the
-    whole delivery history, the pump's limits, the target) to a backend:
+  * Every cycle (default 10 s, --interval; STANPUMP, stanpumpR and FauxTCI use 10 s) it sends a
+    stanpumpR TCI API v1 request (the whole delivery history, the pump's limits, the target) to
+    a backend, and sends PRIRATE only when the answer, rounded down to the AS50 grid, differs
+    from the running rate:
       --backend local      tci_engine.py, the Python port (validated against
                            stanpumpR's outputs by test_tci_engine.py); runs every
                            model in tci_pk.py, including Schnider / modified
@@ -22,7 +24,7 @@ What it does
     fallback rate for at most maxSeconds, then stops and alarms; a non-200
     or late answer is "no response"; a local event (new target) asks at once;
     a lower target below the predicted peak stops the pump at once.
-  * It polls the pump every second (STATUS, TVI): any alarm flag, loss of
+  * It polls the pump every 2 s (STATUS, TVI; read only, a poll never changes the rate): any alarm flag, loss of
     Computer Control (REMOTE), an unexpected stop, three missed replies, the
     volume cap or a rate the pump did not take latches a FAULT: the pump is
     stopped and TCI ends until reset (F8).
@@ -98,7 +100,7 @@ import tci_pk as P                              # noqa: E402
 from as50 import (ALARM_FLAGS, TONE_FLAGS, AS50Error, AS50Reject, AS50Timeout,  # noqa: E402
                   decode_status, fmt_rate)
 
-__version__ = "0.7.1"                          # see ../CHANGELOG.md
+__version__ = "0.7.2"                          # see ../CHANGELOG.md
 BANNER = "BENCH / WATER ONLY - NOT FOR PATIENT USE"
 EVENT_FIELDS = ("type", "sign", "drug", "amount", "unit", "text", "bis")   # F11 record (bis: typed by hand)
 

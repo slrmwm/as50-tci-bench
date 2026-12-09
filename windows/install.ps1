@@ -23,7 +23,7 @@
 # nothing (variables, `return`) leaks into or closes the user's PowerShell window.
 
 & {
-  $Version = '0.7.1'
+  $Version = '0.7.2'
   $Repo = 'slrmwm/as50-tci-bench'
   $Dest = if ($env:AS50_HOME) { $env:AS50_HOME } else { Join-Path $env:USERPROFILE 'as50_tci' }
   $Menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'AS50 TCI'

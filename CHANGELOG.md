@@ -2,6 +2,17 @@
 
 버전 형식은 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다. 실기 검증을 마치지 않은 벤치 시험용이라 0.x로 둡니다. 버전 번호는 `tci/tci_as50.py`의 `__version__`에 있고, 터미널 첫 줄, 상태 화면 제목줄, 로그 첫 줄(`version`)에 찍힙니다.
 
+## [0.7.2] - 2026-12-09
+
+속도 조절 주기를 문서로 바로잡은 판입니다. 프로그램 동작은 바뀌지 않았습니다.
+
+### 바뀜
+- **문서:** `tci_as50.py` 머리말과 `tci/README_TCI.md`의 「펌프 감시」가 아직 "1초마다 STATUS·TVI"로 적혀 있던 것을 실제 값(2초, `POLL_S`)으로 고쳤습니다. 2초 조회는 읽기만 하고, 속도 변경(PRIRATE)은 10초 계산 주기에서 값이 달라질 때만 한다는 점을 같이 적었습니다.
+- **`tci/README_TCI.md` 「계산 주기와 펌프 조회 주기」 추가:** 10초의 출처(STANPUMP `delta_seconds` 10초·10–60초만 허용, stanpumpR `TCI_INTERVAL`, FauxTCI `interval: 10`), 12-04 실기 로그의 속도 변경 간격(중앙값 10.0초), 10·15·20초 시뮬레이션 비교(간격을 늘리면 변경 횟수는 줄지만 레미펜타닐 Minto에서 15초에 최고 Ce +3.6%), 유지기 속도가 10초마다 오르내리는 이유(TVI 맞추기 잡음과 PRIRATE마다 약 1초 흐름 손실).
+
+### 시험
+- `test_tci_engine.py` ALL OK, `test_idle_alarm.py` 통과(동작 변경 없음 확인).
+
 ## [0.7.1] - 2026-12-09
 
 Windows 한 줄 설치가 Python이 없는 PC에서도 Python까지 깔게 한 판입니다. `windows/install.ps1`만 바뀌었고 프로그램은 그대로입니다.
