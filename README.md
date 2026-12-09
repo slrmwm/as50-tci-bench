@@ -5,9 +5,9 @@
 >
 > **BENCH / WATER ONLY. NEVER CONNECT TO A PATIENT. Not validated for clinical use.**
 
-Baxter Auto Syringe AS50 시린지 펌프를 Mac 또는 Linux 노트북에서 RS-232로 제어해 목표농도조절주입(TCI)을 재현하는 컨트롤러입니다. 계산은 [stanpumpR](https://github.com/StevenLShafer/stanpumpR) TCI 알고리즘(Shafer–Gregg 1992)을 Python으로 옮긴 엔진이 하고, 화면 구성과 단축키는 아산펌프 2.1.5를 참고했습니다.
+Baxter Auto Syringe AS50 시린지 펌프를 Mac, Linux, Windows 노트북에서 RS-232로 제어해 목표농도조절주입(TCI)을 재현하는 컨트롤러입니다. 계산은 [stanpumpR](https://github.com/StevenLShafer/stanpumpR) TCI 알고리즘(Shafer–Gregg 1992)을 Python으로 옮긴 엔진이 하고, 화면 구성과 단축키는 아산펌프 2.1.5를 참고했습니다.
 
-현재 버전: **0.6.1** ([CHANGELOG](CHANGELOG.md)) · [English README](README.en.md)
+현재 버전: **0.7.0** ([CHANGELOG](CHANGELOG.md)) · [English README](README.en.md)
 
 ![프로포폴 Schnider 효과처 TCI: 목표 3에서 2.5 mcg/mL로 낮춤, BIS 기록이 그래프 세로선으로 표시됨](docs/screenshots/01-main-one-pump.png)
 
@@ -44,6 +44,28 @@ curl -fsSL https://raw.githubusercontent.com/slrmwm/as50-tci-bench/main/linux/in
 「AS50 TCI 실행」을 고르면 터미널 창(펌프 통신)이 뜨고, 프로그램이 준비되면 브라우저에 상태 화면이 열립니다. Mac의 `run_bench.command`와 같은 기본값(프로포폴 Schnider, 10 mg/mL, 50 mL)이고, 목표가 없으니 F5 전에는 주입하지 않습니다. 이미 실행 중이면 새로 띄우지 않고 창만 앞으로 가져옵니다. 어댑터는 처음 보이는 `/dev/ttyUSB*`·`/dev/ttyACM*`를 쓰고, 다른 포트는 `AS50_PORT=/dev/ttyUSB1 ~/as50_tci/linux/run_bench_linux.sh`로 고릅니다. 앱 항목 지우기: `bash ~/as50_tci/linux/uninstall.sh`.
 
 **한 화면으로 보기:** 터미널 창에 나오는 알림·경고·명령 결과는 상태 화면에서도 봅니다. 도구막대 오른쪽 알림 칸(「▲ 터미널 기록」)을 누르거나 F10을 누르면 그래프 위에 「터미널 기록」 칸이 열리고, 다시 누르거나 Esc로 닫습니다. 그래서 상태 화면만 크게 띄워 두면 됩니다. 터미널 창은 프로그램이 도는 곳이라 닫으면 안 됩니다(닫으면 프로그램이 끝남). Omarchy에서는 Super+Alt+S로 터미널 창을 스크래치패드로 치워 두고 Super+S로 다시 불러오고, 상태 화면은 Super+F로 전체 화면으로 볼 수 있습니다. 실제 펌프로 시작할 때는 물 확인(WATER) 입력을 터미널에서 먼저 합니다.
+
+## Windows 노트북에 원클릭 설치
+
+Windows 10·11용입니다. 관리자 권한은 필요 없습니다. 「명령 프롬프트」나 「PowerShell」(Windows 키 → cmd 또는 powershell)에 한 줄을 붙여 넣습니다. Linux의 `curl … | bash`에 해당합니다.
+
+```bat
+powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor 3072; irm https://raw.githubusercontent.com/slrmwm/as50-tci-bench/main/windows/install.ps1 | iex"
+```
+
+인터넷이 없는 곳에서는 [Releases](https://github.com/slrmwm/as50-tci-bench/releases)의 압축 파일을 옮겨 풀고 `windows\install.cmd`를 더블클릭합니다(Python과 pyserial은 미리 있어야 합니다).
+
+설치기가 하는 일입니다. 다시 실행하면 업데이트되고, 기록(`tci\logs`)은 남습니다.
+
+1. 프로그램을 `%USERPROFILE%\as50_tci`(예: `C:\Users\이름\as50_tci`)에 복사합니다.
+2. 설치된 Python 3.9 이상을 찾습니다(py 런처, python.org 설치). 없으면 winget으로 이 사용자에게만 Python 3.13을 설치합니다.
+3. `as50_tci\venv`에 pyserial을 설치합니다.
+4. 시작 메뉴 「AS50 TCI」 폴더에 「AS50 TCI 실행」(실제 펌프)과 「AS50 TCI 연습」(가상 펌프)을 만듭니다. Windows 키를 누르고 AS50을 치면 나옵니다.
+
+「AS50 TCI 실행」을 누르면 검은 창(펌프 통신)이 뜨고, 프로그램이 준비되면 기본 브라우저에 상태 화면이 열립니다. 기본값과 동작은 Mac·Linux와 같고, 이미 실행 중이면 상태 화면만 엽니다. 포트는 처음 보이는 USB-RS232 어댑터(PL2303, FTDI, CH340, CP210x)의 COM 포트를 쓰고, 다른 포트는 명령 프롬프트에서 `set AS50_PORT=COM5` 뒤 `%USERPROFILE%\as50_tci\venv\Scripts\python.exe %USERPROFILE%\as50_tci\windows\run_bench_windows.py`로 고릅니다. 검은 창은 닫지 말고, 끝낼 때는 그 창에서 Ctrl+C를 누릅니다. 시작 메뉴 항목 지우기: `%USERPROFILE%\as50_tci\windows\uninstall.cmd`.
+
+- **어댑터 드라이버:** 장치 관리자 › 「포트(COM & LPT)」에 어댑터가 COM 번호로 보여야 합니다. 대개 Windows Update가 드라이버를 넣습니다. PL2303 어댑터는 칩이 오래된 것(PL2303HXA 등)이면 최신 Prolific 드라이버가 거부해 느낌표(코드 10)가 뜰 수 있고, 그때는 예전 드라이버나 다른 어댑터가 필요합니다.
+- GitHub의 Windows 시험 컴퓨터(영어 Windows, PowerShell 5.1)에서 한 줄 설치, 업데이트, 시작 메뉴 항목, 가상 펌프, 시험 두 개, 압축본 설치를 확인했습니다. Python이 없는 PC의 자동 설치, 실제 어댑터와 펌프, 한국어 Windows 노트북으로는 아직 시험하지 않았습니다.
 
 ## 빠른 시작
 
@@ -86,6 +108,7 @@ python3 test_idle_alarm.py
 | `tci/sim_as50.py` | 가상 AS50 |
 | `tci/test_*.py`, `tci/fixtures/` | stanpumpR 결과 대조, 대기 알람·무응답 시험 |
 | `linux/` | Linux 설치기(`install.sh`), 실행기(`run_bench_linux.sh`), 아이콘, `uninstall.sh` |
+| `windows/` | Windows 설치기(`install.ps1`, 압축본용 `install.cmd`), 실행기(`run_bench_windows.py`), 아이콘, `uninstall.cmd` |
 | `docs/screenshots/` | 상태 화면 캡처(0.5.1, 가상 펌프) |
 
 자세한 사용법, 안전 장치, 실기 결과, 매뉴얼 쪽수 근거는 [`tci/README_TCI.md`](tci/README_TCI.md)에 있습니다.

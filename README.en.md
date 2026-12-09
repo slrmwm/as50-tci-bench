@@ -5,9 +5,9 @@
 >
 > **BENCH / WATER ONLY. NEVER CONNECT TO A PATIENT. Not validated for clinical use.**
 
-A controller that reproduces target-controlled infusion (TCI) with a Baxter Auto Syringe AS50 pump, driven from a Mac or a Linux laptop over RS-232. The calculation is a Python port of the [stanpumpR](https://github.com/StevenLShafer/stanpumpR) TCI algorithm (Shafer & Gregg 1992). The status-screen layout and shortcut keys borrow from Asan Pump 2.1.5.
+A controller that reproduces target-controlled infusion (TCI) with a Baxter Auto Syringe AS50 pump, driven from a Mac, Linux or Windows laptop over RS-232. The calculation is a Python port of the [stanpumpR](https://github.com/StevenLShafer/stanpumpR) TCI algorithm (Shafer & Gregg 1992). The status-screen layout and shortcut keys borrow from Asan Pump 2.1.5.
 
-Current version: **0.6.1** ([CHANGELOG](CHANGELOG.md)) · [한국어 README](README.md) · [Detailed guide (Korean)](tci/README_TCI.md)
+Current version: **0.7.0** ([CHANGELOG](CHANGELOG.md)) · [한국어 README](README.md) · [Detailed guide (Korean)](tci/README_TCI.md)
 
 ![Propofol Schnider effect-site TCI: target lowered from 3 to 2.5 mcg/mL, BIS records shown as vertical lines](docs/screenshots/01-main-one-pump.png)
 
@@ -44,6 +44,28 @@ The installer asks for the administrator password once. Running it again updates
 "AS50 TCI 실행" opens a terminal window for pump communication and, once the program is up, the status screen in the browser. Defaults match the Mac `run_bench.command` (propofol Schnider, 10 mg/mL, 50 mL), and with no target nothing is infused before F5. If the program is already running, the entry brings its windows forward instead of starting a second one. The first `/dev/ttyUSB*` or `/dev/ttyACM*` is used; pick another with `AS50_PORT=/dev/ttyUSB1 ~/as50_tci/linux/run_bench_linux.sh`. Remove the entries with `bash ~/as50_tci/linux/uninstall.sh`.
 
 **One screen:** the notices, warnings and command results the terminal window prints are also on the status screen. Click the message box at the right of the toolbar ("▲ 터미널 기록") or press F10 to open the terminal record panel over the chart; click again or press Esc to close it. So the status screen alone can fill the display. Do not close the terminal window: the program runs there and ends with it. On Omarchy, Super+Alt+S moves the terminal to the scratchpad and Super+S brings it back; Super+F shows the status screen full screen. With a real pump, type the WATER confirmation in the terminal first.
+
+## One-click install on a Windows laptop
+
+For Windows 10 and 11, no administrator rights needed. Paste one line into the Command Prompt or PowerShell (Windows key → cmd or powershell). It is the Windows counterpart of the Linux `curl … | bash`.
+
+```bat
+powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor 3072; irm https://raw.githubusercontent.com/slrmwm/as50-tci-bench/main/windows/install.ps1 | iex"
+```
+
+Without internet, copy the archive from [Releases](https://github.com/slrmwm/as50-tci-bench/releases), unpack it and double-click `windows\install.cmd` (Python and pyserial must already be there).
+
+The installer does the following. Run it again to update; logs (`tci\logs`) are kept.
+
+1. Copies the program to `%USERPROFILE%\as50_tci`.
+2. Finds an installed Python 3.9+ (py launcher, python.org install). If there is none, installs Python 3.13 for this user with winget.
+3. Installs pyserial into `as50_tci\venv`.
+4. Makes Start menu entries "AS50 TCI 실행" (real pump) and "AS50 TCI 연습" (simulated pump) in an "AS50 TCI" folder: press the Windows key and type AS50.
+
+"AS50 TCI 실행" opens a console window for pump communication and, once the program is up, the status screen in the default browser. Defaults and behaviour match Mac and Linux; if the program is already running it only opens the status screen. The COM port of the first USB-RS232 adapter (PL2303, FTDI, CH340, CP210x) is used; pick another with `set AS50_PORT=COM5` in a Command Prompt, then run `%USERPROFILE%\as50_tci\venv\Scripts\python.exe %USERPROFILE%\as50_tci\windows\run_bench_windows.py`. Do not close the console window; end the program with Ctrl+C there. Remove the Start menu entries with `%USERPROFILE%\as50_tci\windows\uninstall.cmd`.
+
+- **Adapter driver:** the adapter must show up with a COM number under Device Manager › "Ports (COM & LPT)". Windows Update usually installs the driver. Old PL2303 chips (PL2303HXA and similar) are refused by current Prolific drivers (warning sign, code 10); use an older driver or another adapter.
+- Tested on a GitHub-hosted Windows machine (English Windows, PowerShell 5.1): one-line install, update, Start menu entries, simulated pump, both test suites, install from an unpacked copy. Not yet tried: automatic Python install on a PC without Python, a real adapter and pump, a Korean Windows laptop.
 
 ## Quick start
 
@@ -82,6 +104,7 @@ python3 test_idle_alarm.py
 | `tci/status.html` | Status screen |
 | `tci/sim_as50.py` | Simulated AS50 |
 | `linux/` | Linux installer (`install.sh`), launcher (`run_bench_linux.sh`), icon, `uninstall.sh` |
+| `windows/` | Windows installer (`install.ps1`, `install.cmd` for an unpacked release), launcher (`run_bench_windows.py`), icon, `uninstall.cmd` |
 | `tci/test_*.py`, `tci/fixtures/` | Checks against stanpumpR results; idle-alarm and no-reply tests |
 | `docs/screenshots/` | Status-screen captures (0.5.1, simulated pump) |
 

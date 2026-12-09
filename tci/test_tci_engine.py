@@ -91,7 +91,7 @@ def check_case(case, verbose=False):
 
 
 def check_models(path):
-    d = json.load(open(path))
+    d = json.load(open(path, encoding="utf-8"))
     fails = []
     n = 0
     fn = {"propofol": P.propofol_eleveld, "remifentanil": P.remifentanil_latest,
@@ -118,7 +118,7 @@ def check_models(path):
 
 def check_closed_loop(path):
     """Replay FauxTCI's closed-loop traces (controller + simulated pump, 181 steps each)."""
-    d = json.load(open(path))
+    d = json.load(open(path, encoding="utf-8"))
     start = E.parse_time(d["start"]) if "start" in d else E.parse_time("2026-10-11T14:00:00.000Z")
     results = []
     for tr in d["traces"]:
@@ -199,7 +199,7 @@ def check_asan_models():
 
 def main():
     verbose = "-v" in sys.argv
-    rc = json.load(open(os.path.join(HERE, "fixtures", "rate-cases.json")))
+    rc = json.load(open(os.path.join(HERE, "fixtures", "rate-cases.json"), encoding="utf-8"))
     total_fail = 0
     for case in rc["cases"]:
         fails = check_case(case, verbose)

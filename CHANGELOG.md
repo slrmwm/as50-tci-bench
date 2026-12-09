@@ -2,6 +2,34 @@
 
 버전 형식은 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다. 실기 검증을 마치지 않은 벤치 시험용이라 0.x로 둡니다. 버전 번호는 `tci/tci_as50.py`의 `__version__`에 있고, 터미널 첫 줄, 상태 화면 제목줄, 로그 첫 줄(`version`)에 찍힙니다.
 
+## [0.7.0] - 2026-12-09
+
+Windows 노트북에서도 한 줄로 설치하고 시작 메뉴에서 누르면 바로 뜨게 한 판입니다. 펌프 제어와 TCI 계산, 상태 화면은 바뀌지 않았습니다.
+
+### 추가
+- **`windows/install.ps1`**: Windows 10·11용 원클릭 설치기. 명령 프롬프트나 PowerShell에서 `powershell -NoProfile -ExecutionPolicy Bypass -Command "…; irm https://raw.githubusercontent.com/slrmwm/as50-tci-bench/main/windows/install.ps1 | iex"` 한 줄로 실행합니다(Linux `curl … | bash`에 해당). 관리자 권한이 필요 없습니다.
+  - 프로그램을 `%USERPROFILE%\as50_tci`에 복사(`AS50_HOME`으로 바꿈). 다시 실행하면 업데이트, `tci\logs`는 남김.
+  - 설치된 Python 3.9+를 찾고(py 런처, python.org 설치; Microsoft Store 자리표시자는 건너뜀), 없으면 winget으로 이 사용자에게만 Python 3.13(안 되면 3.12)을 설치.
+  - pyserial은 `as50_tci\venv`에.
+  - 시작 메뉴 「AS50 TCI」 폴더에 「AS50 TCI 실행」(실제 펌프)과 「AS50 TCI 연습」(가상 펌프), 아이콘 `windows/as50-tci.ico`. 바로가기는 셸의 IShellLinkW로 만들어 한국어가 아닌 Windows에서도 한글 이름을 씁니다(WScript.Shell은 경로를 ANSI 코드 페이지로 바꿔 영어 Windows에서 「AS50 TCI 실행.lnk」를 저장하지 못했습니다). Add-Type이 막힌 PC에서는 WScript.Shell로 영문 이름에 만든 뒤 이름을 바꿉니다.
+  - 스크립트 전체를 한 블록에 두어 `irm | iex`에서 끝까지 받은 뒤에만 실행하고, 사용자의 PowerShell 창을 닫지 않습니다. 파일은 BOM 없는 UTF-8이고, 압축본용 `windows\install.cmd`는 UTF-8로 읽어 실행합니다(Windows PowerShell 5.1이 한글을 ANSI로 읽지 않게).
+- **`windows/run_bench_windows.py`**: Windows 실행기. 처음 보이는 USB-RS232 어댑터(PL2303, FTDI, CH340, CP210x)의 COM 포트를 고르고(`AS50_PORT`로 바꿈, Bluetooth 등 USB가 아닌 포트는 스스로 고르지 않음), 웹 서버가 응답하면 기본 브라우저로 상태 화면을 엽니다. 이미 실행 중이면 상태 화면만 엽니다. Ctrl+C는 프로그램이 펌프를 멈추고 끝내게 두고 실행기는 기다립니다.
+- `windows/uninstall.cmd`(시작 메뉴 항목 삭제), README 「Windows 노트북에 원클릭 설치」 절(한국어·영어).
+
+### 고침 (`tci_as50.py`, 펌프 제어 코드는 그대로)
+- **펌프 2 연결 창의 포트 목록(Windows):** USB id가 있는 COM 포트를 pyserial `list_ports`로 찾습니다. 같은 어댑터인지는 macOS·Linux에서는 실제 경로, Windows에서는 COM 이름으로 비교합니다(`port_key()`).
+- **기록 파일 인코딩:** 증례 CSV와 JSONL을 UTF-8로 엽니다. 전에는 시스템 기본값을 따라 한국어 Windows에서는 CP949로 저장될 수 있었습니다. macOS·Linux에서는 전과 같은 바이트입니다. `test_tci_engine.py`도 fixture를 UTF-8로 읽습니다.
+
+### 시험
+- GitHub Actions의 Windows 컴퓨터(Windows Server 2025, 영어, Windows PowerShell 5.1, Python 3.15.2)에서 확인했습니다.
+  - 명령 프롬프트에서 한 줄 설치(`irm | iex`): 한글 메시지, 복사, venv와 pyserial 3.5, 바로가기 두 개(이름과 설명이 한글 유니코드, 대상·인수·아이콘·작업 폴더).
+  - 다시 실행(업데이트): venv를 다시 쓰고 `tci\logs`를 남김.
+  - 실행기 + 가상 펌프(목표 3): 상태 화면 응답, `/api/state` 작동 중, `/api/ports` 응답, 두 번째 실행은 상태 화면만 열고 끝남.
+  - 어댑터가 없을 때(USB가 아닌 COM2만 있음): COM2를 고르지 않고 안내 후 exit 1.
+  - `test_tci_engine.py` ALL OK, `test_idle_alarm.py` ALL IDLE CHECKS OK.
+  - 압축본 설치(`install.cmd`, 다른 폴더)와 `uninstall.cmd`(시작 메뉴 항목 삭제).
+- 시험하지 못한 것: Python이 없는 PC에서 winget 설치, 실제 USB-RS232 어댑터와 펌프, 한국어 Windows 노트북.
+
 ## [0.6.1] - 2026-12-08
 
 Linux 노트북에서 터미널 창과 상태 화면을 한 화면에 같이 보기 어려웠던 점을 고친 판입니다. 상태 화면(`tci/status.html`)만 바뀌었고, 펌프 제어, 계산, 설치기 동작은 그대로입니다(설치기는 받을 버전 번호만 0.6.1).

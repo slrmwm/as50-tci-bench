@@ -98,7 +98,7 @@ import tci_pk as P                              # noqa: E402
 from as50 import (ALARM_FLAGS, TONE_FLAGS, AS50Error, AS50Reject, AS50Timeout,  # noqa: E402
                   decode_status, fmt_rate)
 
-__version__ = "0.6.1"                          # see ../CHANGELOG.md
+__version__ = "0.7.0"                          # see ../CHANGELOG.md
 BANNER = "BENCH / WATER ONLY - NOT FOR PATIENT USE"
 EVENT_FIELDS = ("type", "sign", "drug", "amount", "unit", "text", "bis")   # F11 record (bis: typed by hand)
 
@@ -278,9 +278,24 @@ def history_ml(history, t):
 
 def serial_ports():
     """USB-RS232 adapters for '+ 펌프 2 연결': macOS cu.* names, Linux ttyUSB*/ttyACM* (pl2303, ftdi_sio,
-    ch341, cp210x, cdc_acm). Linux by-id links are skipped so one adapter is not listed twice."""
+    ch341, cp210x, cdc_acm), Windows COM ports that have a USB id (pyserial's list_ports). Linux by-id
+    links are skipped so one adapter is not listed twice."""
+    if sys.platform == "win32":
+        try:
+            from serial.tools import list_ports
+        except ImportError:
+            return []
+        ports = [p.device for p in list_ports.comports() if p.vid is not None]
+        return sorted(ports, key=lambda d: (len(d), d))      # COM3 before COM10
     pats = ["/dev/cu.usbserial*", "/dev/cu.usbmodem*", "/dev/cu.PL2303*", "/dev/ttyUSB*", "/dev/ttyACM*"]
     return sorted({p for pat in pats for p in glob.glob(pat)})
+
+
+def port_key(port):
+    """Same adapter, same key: the real path on macOS/Linux (links), the upper-case COM name on Windows."""
+    if sys.platform == "win32":
+        return str(port).upper().replace("\\\\.\\", "")
+    return os.path.realpath(port)
 
 
 def make_tracer(port, tag=""):
@@ -486,11 +501,11 @@ class Controller:
         if os.path.exists(base + ".csv"):          # two runs started in the same second
             name = f"tci_{self.session}_{os.getpid()}{suffix}"
             base = os.path.join(HERE, "logs", name)
-        self.csvf = open(base + ".csv", "w", newline="")
+        self.csvf = open(base + ".csv", "w", newline="", encoding="utf-8")
         self.csvw = csv.writer(self.csvf)
         self.csvw.writerow(["time", "elapsed_s", "target", "site", "cp", "ce", "rate_mlh", "running",
                             "tvi_ml", "model_ml", "phase", "flags", "fault", "state", "dose", "drug", "cmd_ml"])
-        self.jsonl = open(base + ".jsonl", "w")
+        self.jsonl = open(base + ".jsonl", "w", encoding="utf-8")
         self.log_path = base
         self.jsonl.write(json.dumps({"t": local_time(self.clock.now()), "version": __version__, "pump": self.index,
                                      "config": self.cfg, "model": model_summary(self.K)}) + "\n")
@@ -1731,10 +1746,10 @@ def make_handler(app, token: str):
                 self._send(200, ("\ufeff" + buf.getvalue()).encode("utf-8"), "text/csv",
                            {"Content-Disposition": f'attachment; filename="{os.path.basename(c.log_path)}_events.csv"'})
             elif u.path == "/api/ports":              # serial adapters for adding pump 2
-                used = {os.path.realpath(c.port_label) for c in ctls}
+                used = {port_key(c.port_label) for c in ctls}
                 found = serial_ports()
                 self._json(200, {"sim": bool(a.sim), "n": len(ctls), "max": MAX_PUMPS,
-                                 "ports": [{"port": x, "inUse": os.path.realpath(x) in used} for x in found]})
+                                 "ports": [{"port": x, "inUse": port_key(x) in used} for x in found]})
             elif u.path == "/api/csv":
                 try:
                     c = ctls[int(q.get("pump", ["1"])[0]) - 1]
@@ -1826,7 +1841,7 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     ap.add_argument("--version", action="version", version=f"AS50 TCI {__version__}")
     g = ap.add_mutually_exclusive_group(required=True)
-    g.add_argument("--port", help="serial device of the AS50 (e.g. /dev/cu.usbserial-XXXX)")
+    g.add_argument("--port", help="serial device of the AS50 (e.g. /dev/cu.usbserial-XXXX, /dev/ttyUSB0, COM3)")
     g.add_argument("--sim", action="store_true", help="simulated pump (no hardware)")
     ap.add_argument("--port2", help="serial device of a second AS50 (pump 2)")
     ap.add_argument("--pumps", type=int, default=1, choices=[1, 2], help="with --sim: number of simulated pumps")
@@ -1983,7 +1998,7 @@ def main():
             else:
                 if not port:
                     return False, "연결할 시리얼 포트를 고르세요"
-                if any(os.path.realpath(c.port_label) == os.path.realpath(port) for c in ctls):
+                if any(port_key(c.port_label) == port_key(port) for c in ctls):
                     return False, f"{port}는 이미 쓰고 있습니다"
                 from as50 import AS50
                 try:
