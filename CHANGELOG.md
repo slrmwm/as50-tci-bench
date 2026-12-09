@@ -2,6 +2,21 @@
 
 버전 형식은 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다. 실기 검증을 마치지 않은 벤치 시험용이라 0.x로 둡니다. 버전 번호는 `tci/tci_as50.py`의 `__version__`에 있고, 터미널 첫 줄, 상태 화면 제목줄, 로그 첫 줄(`version`)에 찍힙니다.
 
+## [0.7.1] - 2026-12-09
+
+Windows 한 줄 설치가 Python이 없는 PC에서도 Python까지 깔게 한 판입니다. `windows/install.ps1`만 바뀌었고 프로그램은 그대로입니다.
+
+### 바뀜
+- **Python 자동 설치:** 설치된 Python이 없으면 winget으로 Python 3.14(안 되면 3.13)를 이 사용자에게만 설치하고(`--source winget`), winget이 없거나 실패하면 python.org에서 가장 새 3.14.x Windows 설치 파일(새 버전 폴더에 설치 파일이 아직 없으면 그 전 것, 마지막으로 3.14.11)을 받아 조용히 설치합니다(`/quiet InstallAllUsers=0 PrependPath=1`, py 런처 포함, 관리자 권한 없이). ARM64 Windows는 arm64 설치 파일을 씁니다.
+- `AS50_NO_WINGET=1`: winget을 건너뛰고 python.org 설치 파일로 설치(시험용).
+
+### 시험
+- GitHub Actions Windows 컴퓨터(Windows Server 2025, PowerShell 5.1)에서 Python을 모두 숨기고(PATH의 Python, `py.exe`; Microsoft Store 자리표시자 `python.exe`만 남김) 한 줄 설치를 돌렸습니다.
+  - winget 경로: winget이 Python 3.14.10을 이 사용자에게 설치, venv·pyserial 3.5, 바로가기 두 개, `AS50 TCI 0.7.1`.
+  - python.org 경로(`AS50_NO_WINGET=1`): Python 3.14.11 설치 파일을 받아 조용히 설치, 같은 확인 통과. 자리표시자 `python.exe`는 건너뜀.
+  - 0.7.0의 전체 시험(한 줄 설치, 업데이트, 한글 바로가기, 가상 펌프, 엔진·대기 알람 시험, 압축본 설치와 지우기)도 다시 통과.
+- 아직: 실제 USB-RS232 어댑터와 펌프, 한국어 Windows 노트북.
+
 ## [0.7.0] - 2026-12-09
 
 Windows 노트북에서도 한 줄로 설치하고 시작 메뉴에서 누르면 바로 뜨게 한 판입니다. 펌프 제어와 TCI 계산, 상태 화면은 바뀌지 않았습니다.

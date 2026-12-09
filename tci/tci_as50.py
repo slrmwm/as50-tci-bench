@@ -98,7 +98,7 @@ import tci_pk as P                              # noqa: E402
 from as50 import (ALARM_FLAGS, TONE_FLAGS, AS50Error, AS50Reject, AS50Timeout,  # noqa: E402
                   decode_status, fmt_rate)
 
-__version__ = "0.7.0"                          # see ../CHANGELOG.md
+__version__ = "0.7.1"                          # see ../CHANGELOG.md
 BANNER = "BENCH / WATER ONLY - NOT FOR PATIENT USE"
 EVENT_FIELDS = ("type", "sign", "drug", "amount", "unit", "text", "bis")   # F11 record (bis: typed by hand)
 

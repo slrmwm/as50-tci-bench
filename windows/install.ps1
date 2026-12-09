@@ -7,12 +7,14 @@
 # What it does
 #   1. copies the program to %USERPROFILE%\as50_tci (AS50_HOME=... to change); logs in tci\logs are kept
 #   2. Python 3: uses the one installed (py launcher or python.org install); if there is none, installs
-#      Python for this user with winget
+#      Python for this user, no administrator rights: winget first, else the python.org installer
+#      (newest 3.14.x that has a Windows installer, run silently)
 #   3. pyserial in a private venv: %USERPROFILE%\as50_tci\venv
 #   4. Start menu entries "AS50 TCI 실행" and "AS50 TCI 연습" (simulated pump), folder "AS50 TCI"
 # Run it again to update. AS50_SRC_URL=<zip URL> installs another archive (a test build) instead of the
 # v$Version tag; AS50_SRC_DIR=<folder> installs an unpacked copy (install.cmd sets it);
-# AS50_UNINSTALL=1 removes the Start menu entries (uninstall.cmd sets it).
+# AS50_UNINSTALL=1 removes the Start menu entries (uninstall.cmd sets it); AS50_NO_WINGET=1 skips winget
+# and installs Python from python.org (used to test that path).
 #
 # The file is UTF-8 without a BOM: `irm | iex` decodes it by the server's charset, and install.cmd reads it
 # with [IO.File]::ReadAllText (UTF-8). Do not run it with `powershell -File` on Windows PowerShell 5.1,
@@ -21,7 +23,7 @@
 # nothing (variables, `return`) leaks into or closes the user's PowerShell window.
 
 & {
-  $Version = '0.7.0'
+  $Version = '0.7.1'
   $Repo = 'slrmwm/as50-tci-bench'
   $Dest = if ($env:AS50_HOME) { $env:AS50_HOME } else { Join-Path $env:USERPROFILE 'as50_tci' }
   $Menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'AS50 TCI'
@@ -117,6 +119,33 @@ public static class AS50Lnk {
     }
   }
 
+  # python.org installer, per user, silent: the newest 3.14.x that has a Windows installer (a new
+  # patch folder can hold only source files for a while), else a known good one
+  function Install-PythonOrg {
+    $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
+    $ProgressPreference = 'SilentlyContinue'
+    $vers = @()
+    try {
+      $idx = (Invoke-WebRequest -UseBasicParsing -Uri 'https://www.python.org/ftp/python/' -ErrorAction Stop).Content
+      $vers = [regex]::Matches($idx, 'href="(3\.14\.\d+)/"') | ForEach-Object { $_.Groups[1].Value } |
+              Sort-Object { [int]($_.Split('.')[2]) } -Descending | Select-Object -First 4
+    } catch { }
+    $vers = @($vers) + '3.14.11'
+    $exe = Join-Path ([IO.Path]::GetTempPath()) ('as50_python_' + [guid]::NewGuid().ToString('N') + '.exe')
+    foreach ($v in $vers) {
+      $url = "https://www.python.org/ftp/python/$v/python-$v-$arch.exe"
+      try { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $exe -ErrorAction Stop } catch { continue }
+      Write-Host "   Python $v ($arch) 설치 중..."
+      $p = Start-Process -FilePath $exe -Wait -PassThru -ArgumentList @('/quiet', 'InstallAllUsers=0', 'PrependPath=1',
+             'Include_launcher=1', 'InstallLauncherAllUsers=0', 'Include_test=0', 'Include_doc=0', 'Include_tcltk=0', 'SimpleInstall=1')
+      Remove-Item -Force $exe -ErrorAction SilentlyContinue
+      if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { Write-Host "   Python 설치 프로그램 종료 코드 $($p.ExitCode)" }
+      return (Find-Python)
+    }
+    return $null
+  }
+
   function Install-Main {
     if ($env:AS50_UNINSTALL -eq '1') {
       if (Test-Path $Menu) { Remove-Item -Recurse -Force $Menu; Say "시작 메뉴 항목을 지웠습니다: $Menu" }
@@ -160,17 +189,19 @@ public static class AS50Lnk {
 
     # ---------------------------------------------------------------- 2. Python
     $py = Find-Python
-    if (-not $py) {
-      if (Get-Command winget -ErrorAction SilentlyContinue) {
-        Say 'Python이 없어서 winget으로 설치합니다 (이 사용자만, 관리자 권한 없이). 몇 분 걸립니다.'
-        foreach ($id in 'Python.Python.3.13', 'Python.Python.3.12') {
-          winget install --exact --id $id --scope user --silent --accept-package-agreements --accept-source-agreements
-          $py = Find-Python
-          if ($py) { break }
-        }
+    if (-not $py -and $env:AS50_NO_WINGET -ne '1' -and (Get-Command winget -ErrorAction SilentlyContinue)) {
+      Say 'Python이 없어서 winget으로 설치합니다 (이 사용자만, 관리자 권한 없이). 몇 분 걸립니다.'
+      foreach ($id in 'Python.Python.3.14', 'Python.Python.3.13') {
+        winget install --exact --id $id --source winget --scope user --silent --accept-package-agreements --accept-source-agreements
+        $py = Find-Python
+        if ($py) { break }
       }
-      if (-not $py) { Fail 'Python을 설치하지 못했습니다. https://www.python.org/downloads/ 에서 Python을 설치한 뒤 이 명령을 다시 실행하세요.' }
     }
+    if (-not $py) {
+      Say 'Python을 python.org에서 받아 설치합니다 (이 사용자만, 관리자 권한 없이). 몇 분 걸립니다.'
+      $py = Install-PythonOrg
+    }
+    if (-not $py) { Fail 'Python을 설치하지 못했습니다. https://www.python.org/downloads/ 에서 Python을 설치한 뒤 이 명령을 다시 실행하세요.' }
     Write-Host "   python: $py"
 
     # ---------------------------------------------------------------- 3. pyserial in a private venv

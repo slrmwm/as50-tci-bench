@@ -7,7 +7,7 @@
 
 A controller that reproduces target-controlled infusion (TCI) with a Baxter Auto Syringe AS50 pump, driven from a Mac, Linux or Windows laptop over RS-232. The calculation is a Python port of the [stanpumpR](https://github.com/StevenLShafer/stanpumpR) TCI algorithm (Shafer & Gregg 1992). The status-screen layout and shortcut keys borrow from Asan Pump 2.1.5.
 
-Current version: **0.7.0** ([CHANGELOG](CHANGELOG.md)) · [한국어 README](README.md) · [Detailed guide (Korean)](tci/README_TCI.md)
+Current version: **0.7.1** ([CHANGELOG](CHANGELOG.md)) · [한국어 README](README.md) · [Detailed guide (Korean)](tci/README_TCI.md)
 
 ![Propofol Schnider effect-site TCI: target lowered from 3 to 2.5 mcg/mL, BIS records shown as vertical lines](docs/screenshots/01-main-one-pump.png)
 
@@ -58,14 +58,14 @@ Without internet, copy the archive from [Releases](https://github.com/slrmwm/as5
 The installer does the following. Run it again to update; logs (`tci\logs`) are kept.
 
 1. Copies the program to `%USERPROFILE%\as50_tci`.
-2. Finds an installed Python 3.9+ (py launcher, python.org install). If there is none, installs Python 3.13 for this user with winget.
+2. Finds an installed Python 3.9+ (py launcher, python.org install). If there is none, installs Python 3.14 for this user, without administrator rights: with winget when it is there, otherwise (or if winget fails) by downloading the python.org installer and running it silently. No separate Python install is needed.
 3. Installs pyserial into `as50_tci\venv`.
 4. Makes Start menu entries "AS50 TCI 실행" (real pump) and "AS50 TCI 연습" (simulated pump) in an "AS50 TCI" folder: press the Windows key and type AS50.
 
 "AS50 TCI 실행" opens a console window for pump communication and, once the program is up, the status screen in the default browser. Defaults and behaviour match Mac and Linux; if the program is already running it only opens the status screen. The COM port of the first USB-RS232 adapter (PL2303, FTDI, CH340, CP210x) is used; pick another with `set AS50_PORT=COM5` in a Command Prompt, then run `%USERPROFILE%\as50_tci\venv\Scripts\python.exe %USERPROFILE%\as50_tci\windows\run_bench_windows.py`. Do not close the console window; end the program with Ctrl+C there. Remove the Start menu entries with `%USERPROFILE%\as50_tci\windows\uninstall.cmd`.
 
 - **Adapter driver:** the adapter must show up with a COM number under Device Manager › "Ports (COM & LPT)". Windows Update usually installs the driver. Old PL2303 chips (PL2303HXA and similar) are refused by current Prolific drivers (warning sign, code 10); use an older driver or another adapter.
-- Tested on a GitHub-hosted Windows machine (English Windows, PowerShell 5.1): one-line install, update, Start menu entries, simulated pump, both test suites, install from an unpacked copy. Not yet tried: automatic Python install on a PC without Python, a real adapter and pump, a Korean Windows laptop.
+- Tested on a GitHub-hosted Windows machine (English Windows, PowerShell 5.1): one-line install, update, Start menu entries, simulated pump, both test suites, install from an unpacked copy. With every Python hidden, both the winget and the python.org install paths were checked too (0.7.1). Not yet tried: a real adapter and pump, a Korean Windows laptop.
 
 ## Quick start
 
