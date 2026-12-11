@@ -5,48 +5,30 @@ on:
     branches: [claude/macos-test]
   workflow_dispatch:
 jobs:
-  timer-bench:
-    # why the installer avoids python.org's macOS Python: 100 short sleeps on the main thread while another
-    # thread waits in select() (as the status-screen server does), per Python build
+  dns-bench:
+    # why the program was slow to start with python.org's macOS Python on GitHub's Macs: time the reverse
+    # lookup that http.server does when it binds (socket.getfqdn) per Python build
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
-      - name: sleep(7.5 ms) x 100 with a second thread
+      - name: getfqdn('127.0.0.1') and ThreadingHTTPServer() per Python
         run: |
-          cat > /tmp/bench.py <<'PY'
-          import selectors, socket, sys, threading, time
+          cat > /tmp/dns.py <<'PY'
+          import socket, sys, time
           from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
-          def bench(label, bg):
-              stop = threading.Event()
-              t = threading.Thread(target=bg, args=(stop,), daemon=True); t.start(); time.sleep(0.3)
-              t0 = time.monotonic()
-              for _ in range(100):
-                  time.sleep(0.0075)
-              dt = time.monotonic() - t0
-              stop.set(); t.join(3)
-              print(f"   {label:34s} {dt:6.2f} s  (ideal 0.75)", flush=True)
-          def idle(stop): stop.wait()
-          def sleeper(stop):
-              while not stop.is_set(): time.sleep(0.5)
-          def poll(stop):
-              s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen()
-              sel = selectors.PollSelector(); sel.register(s, selectors.EVENT_READ)
-              while not stop.is_set(): sel.select(0.5)
-          def httpd(stop):
-              srv = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
-              threading.Thread(target=srv.serve_forever, daemon=True).start(); stop.wait(); srv.shutdown()
+          def t(label, f):
+              t0 = time.monotonic(); r = f(); print(f"   {label:34s} {time.monotonic() - t0:6.2f} s  {r!r}", flush=True)
           print(sys.version.split()[0], sys.base_prefix, flush=True)
-          bench("other thread waits on an Event", idle)
-          bench("other thread sleep(0.5) loop", sleeper)
-          bench("other thread poll(0.5) on a socket", poll)
-          bench("ThreadingHTTPServer.serve_forever", httpd)
+          t("socket.getfqdn('127.0.0.1')", lambda: socket.getfqdn("127.0.0.1"))
+          t("socket.gethostbyaddr('127.0.0.1')", lambda: socket.gethostbyaddr("127.0.0.1")[0])
+          t("ThreadingHTTPServer(127.0.0.1:0)", lambda: ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler).server_name)
           PY
+          scutil --dns | head -20; cat /etc/hosts | grep -v '^#'
           curl -fsSL -o /tmp/pbs.tgz "https://github.com/astral-sh/python-build-standalone/releases/download/20261210/cpython-3.14.11%2B20261210-aarch64-apple-darwin-install_only.tar.gz"
           mkdir -p /tmp/pbs && tar -xzf /tmp/pbs.tgz -C /tmp/pbs
-          for py in /Library/Frameworks/Python.framework/Versions/3.*/bin/python3 /opt/homebrew/opt/python@3.*/bin/python3.* /tmp/pbs/python/bin/python3 /usr/bin/python3; do
-            case $py in *-config|*t) continue ;; esac
+          for py in /Library/Frameworks/Python.framework/Versions/3.1[45]/bin/python3 /opt/homebrew/opt/python@3.1[45]/bin/python3.1[45] /tmp/pbs/python/bin/python3 /usr/bin/python3; do
             [ -x "$py" ] || continue
-            echo "== $py"; perl -e 'alarm shift; exec @ARGV' 120 "$py" /tmp/bench.py || echo "   (failed or timed out)"
+            echo "== $py"; perl -e 'alarm shift; exec @ARGV' 120 "$py" /tmp/dns.py || echo "   (failed or timed out)"
           done
 
   mac:
