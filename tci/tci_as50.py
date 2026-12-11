@@ -89,6 +89,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1686,6 +1687,17 @@ def _f(x):
     return float(x)
 
 
+class StatusServer(ThreadingHTTPServer):
+    """The status-screen server without the reverse name lookup that HTTPServer.server_bind does
+    (socket.getfqdn of the bind address). On GitHub's macOS machines that lookup of 127.0.0.1 took 35 s
+    with python.org's Python 3.14/3.15 and Homebrew's 3.14 (2026-12-11), and it runs before the pump is
+    set up, so a simulated pump timed out while it waited. The name is only used in CGI headers."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "localhost", self.server_address[1]
+
+
 def make_handler(app, token: str):
     page = open(os.path.join(HERE, "status.html"), encoding="utf-8").read().replace("__TOKEN__", token)
     ctls, a, con = app["ctls"], app["args"], app["console"]
@@ -2053,7 +2065,7 @@ def main():
     # TMR=10,2 and the first poll of the control loop.
     if not a.no_http:
         token = secrets.token_hex(12)
-        srv = ThreadingHTTPServer(("127.0.0.1", a.http_port),
+        srv = StatusServer(("127.0.0.1", a.http_port),
                                   make_handler({"ctls": ctls, "args": a, "console": con,
                                                 "add_pump": add_pump, "remove_pump": remove_pump}, token))
         threading.Thread(target=srv.serve_forever, daemon=True).start()

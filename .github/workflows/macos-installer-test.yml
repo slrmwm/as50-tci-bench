@@ -5,32 +5,6 @@ on:
     branches: [claude/macos-test]
   workflow_dispatch:
 jobs:
-  dns-bench:
-    # why the program was slow to start with python.org's macOS Python on GitHub's Macs: time the reverse
-    # lookup that http.server does when it binds (socket.getfqdn) per Python build
-    runs-on: macos-latest
-    timeout-minutes: 10
-    steps:
-      - name: getfqdn('127.0.0.1') and ThreadingHTTPServer() per Python
-        run: |
-          cat > /tmp/dns.py <<'PY'
-          import socket, sys, time
-          from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
-          def t(label, f):
-              t0 = time.monotonic(); r = f(); print(f"   {label:34s} {time.monotonic() - t0:6.2f} s  {r!r}", flush=True)
-          print(sys.version.split()[0], sys.base_prefix, flush=True)
-          t("socket.getfqdn('127.0.0.1')", lambda: socket.getfqdn("127.0.0.1"))
-          t("socket.gethostbyaddr('127.0.0.1')", lambda: socket.gethostbyaddr("127.0.0.1")[0])
-          t("ThreadingHTTPServer(127.0.0.1:0)", lambda: ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler).server_name)
-          PY
-          scutil --dns | head -20; cat /etc/hosts | grep -v '^#'
-          curl -fsSL -o /tmp/pbs.tgz "https://github.com/astral-sh/python-build-standalone/releases/download/20261210/cpython-3.14.11%2B20261210-aarch64-apple-darwin-install_only.tar.gz"
-          mkdir -p /tmp/pbs && tar -xzf /tmp/pbs.tgz -C /tmp/pbs
-          for py in /Library/Frameworks/Python.framework/Versions/3.1[45]/bin/python3 /opt/homebrew/opt/python@3.1[45]/bin/python3.1[45] /tmp/pbs/python/bin/python3 /usr/bin/python3; do
-            [ -x "$py" ] || continue
-            echo "== $py"; perl -e 'alarm shift; exec @ARGV' 120 "$py" /tmp/dns.py || echo "   (failed or timed out)"
-          done
-
   mac:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
@@ -126,8 +100,10 @@ jobs:
         run: |
           cd /tmp
           set +e
-          ~/as50_tci/macos/run_bench_mac.command --sim --speed 20 --target 3 --no-stdin --minutes 1 < /dev/null > /tmp/sim.txt 2>&1
+          t0=$(date +%s)
+          perl -e 'alarm shift; exec @ARGV' 90 ~/as50_tci/macos/run_bench_mac.command --sim --speed 20 --target 3 --no-stdin --minutes 1 < /dev/null > /tmp/sim.txt 2>&1
           rc=$?
+          echo "took $(( $(date +%s) - t0 )) s"
           set -e
           tail -25 /tmp/sim.txt
           echo "exit $rc"
@@ -191,18 +167,25 @@ jobs:
           - { os: macos-latest, via: system }
           - { os: macos-15-intel, via: system }
           - { os: macos-latest, via: brew }
+          - { os: macos-latest, via: python.org }
     env:
       SRC_TGZ: https://github.com/${{ github.repository }}/archive/${{ github.sha }}.tar.gz
       RAW: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}
     steps:
       - name: one-line install, Python from ${{ matrix.via }}
         run: |
-          curl -fsSL "$RAW/macos/install.sh" | AS50_SRC_URL="$SRC_TGZ" AS50_PYTHON_FROM=${{ matrix.via }} /bin/bash 2>&1 | tee /tmp/install.txt
+          if [ "${{ matrix.via }}" = python.org ]; then   # the runner's python.org 3.14, through AS50_PYTHON
+            export AS50_PYTHON=/Library/Frameworks/Python.framework/Versions/3.14/bin/python3
+          else
+            export AS50_PYTHON_FROM=${{ matrix.via }}
+          fi
+          curl -fsSL "$RAW/macos/install.sh" | AS50_SRC_URL="$SRC_TGZ" /bin/bash 2>&1 | tee /tmp/install.txt
           used=$(sed -n 's/^   python: \([^ ]*\) .*/\1/p' /tmp/install.txt)
           echo "python used: $used"
           case ${{ matrix.via }} in
-            system)     case $("$used" -c 'import sys; print(sys.base_prefix)') in /Library/Frameworks/Python.framework/*) echo "python.org picked"; exit 1 ;; esac ;;
+            system)     "$used" -c 'import sys; print(sys.base_prefix)' ;;
             brew)       test "$used" = "$(brew --prefix)/bin/python3" ;;
+            python.org) test "$used" = "$AS50_PYTHON" ;;
           esac
           test ! -e ~/as50_tci/python
           V=~/as50_tci/venv/bin/python
@@ -216,8 +199,11 @@ jobs:
           curl -fsSL "$RAW/macos/install.sh" | AS50_SRC_URL="$SRC_TGZ" /bin/bash 2>&1 | tee /tmp/install2.txt
           grep -q '그대로 씀' /tmp/install2.txt
 
-      - name: simulated pump through the launcher
+      - name: simulated pump through the launcher (must end within 90 s)
         run: |
           cd /tmp
-          ~/as50_tci/macos/run_bench_mac.command --sim --speed 20 --target 3 --no-stdin --minutes 1 < /dev/null 2>&1 | tail -6
+          t0=$(date +%s)
+          perl -e 'alarm shift; exec @ARGV' 90 ~/as50_tci/macos/run_bench_mac.command --sim --speed 20 --target 3 --no-stdin --minutes 1 < /dev/null > /tmp/sim.txt 2>&1
+          tail -6 /tmp/sim.txt; echo "took $(( $(date +%s) - t0 )) s"
+          grep -q '프로그램이 끝났습니다 (exit 0)' /tmp/sim.txt
           cd ~/as50_tci/tci && ../venv/bin/python test_tci_engine.py | tail -1

@@ -8,9 +8,9 @@
 # What it does
 #   1. copies the program to ~/as50_tci (AS50_HOME=... to change); logs in ~/as50_tci/tci/logs are kept
 #   2. Python: its own CPython 3.14 in ~/as50_tci/python (python-build-standalone, the standalone build
-#      that uv uses; pinned release, SHA-256 checked), for this user only, no password, the system Python
-#      untouched. Only if that download fails: a Homebrew or Command Line Tools Python 3.9+ already on the
-#      Mac, else `brew install python`. python.org's macOS Python is not used (see find_python).
+#      that uv uses; pinned release, SHA-256 checked), for this user only, no password, any Python already
+#      on the Mac untouched, and the same build that was tested. Only if that download fails: a Python
+#      3.9+ already on the Mac (Homebrew, python.org, Command Line Tools), else `brew install python`.
 #   3. pyserial in a private venv: ~/as50_tci/venv
 #   4. apps "AS50 TCI 실행" and "AS50 TCI 연습" (simulated pump) in ~/Applications
 #      (Launchpad, Spotlight; drag them to the Dock)
@@ -84,23 +84,18 @@ main() {
   # ---------------------------------------------------------------- 2. finding or installing Python
   # usable: a real Python 3.9+ with venv and ensurepip
   py_ok() { [[ -x "$1" ]] && "$1" -c 'import sys, venv, ensurepip; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; }
-  # A Python already on the Mac, for when the standalone download fails: Homebrew, python3 on PATH, then
-  # Apple's Command Line Tools python3 (/usr/bin/python3 is only a stub that opens an "install the
-  # command line developer tools" dialog until they are installed, so it is tried only if they are).
-  # python.org's macOS Python (/Library/Frameworks/Python.framework, also behind /usr/local/bin/python3)
-  # is skipped: on GitHub's Macs (2026-12-11) this program's control loop ran several times slower with
-  # python.org 3.14.11 and 3.15.2 while the status-screen server was up (the simulated pump timed out),
-  # and normally with the same versions from Homebrew or python-build-standalone.
+  # A Python already on the Mac, for when the standalone download fails: Homebrew, python.org (newest
+  # first), python3 on PATH, then Apple's Command Line Tools python3 (/usr/bin/python3 is only a stub that
+  # opens an "install the command line developer tools" dialog until they are installed, so it is tried
+  # only if they are).
   find_python() {
     local c
-    for c in /opt/homebrew/bin/python3 /usr/local/bin/python3 "$(command -v python3 || true)" /usr/bin/python3; do
+    for c in /opt/homebrew/bin/python3 /usr/local/bin/python3 \
+             $(ls -d /Library/Frameworks/Python.framework/Versions/3.* 2>/dev/null | sort -t. -k3,3nr | sed 's|$|/bin/python3|') \
+             "$(command -v python3 || true)" /usr/bin/python3; do
       [[ -n "$c" ]] || continue
       if [[ "$c" == /usr/bin/python3 ]]; then xcode-select -p >/dev/null 2>&1 || continue; fi
-      py_ok "$c" || continue
-      case $("$c" -c 'import sys; print(sys.base_prefix)' 2>/dev/null) in
-        /Library/Frameworks/Python.framework/*) continue ;;
-      esac
-      echo "$c"; return 0
+      if py_ok "$c"; then echo "$c"; return 0; fi
     done
     return 1
   }
