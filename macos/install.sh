@@ -81,7 +81,7 @@ main() {
   # refuse to open the .command launchers; this copy was installed on purpose
   xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
 
-  # ---------------------------------------------------------------- 2. Python
+  # ---------------------------------------------------------------- 2. finding or installing Python
   # usable: a real Python 3.9+ with venv and ensurepip
   py_ok() { [[ -x "$1" ]] && "$1" -c 'import sys, venv, ensurepip; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; }
   find_python() {
@@ -154,28 +154,28 @@ main() {
     return 1
   }
 
-  PY="" NEWPY=""
-  case ${AS50_PYTHON_FROM:-} in
-    "")         PY=$(find_python || true) ;;
-    standalone) install_standalone || true ;;
-    brew)       install_brew || true ;;
-    python.org) install_python_org || true ;;
-    *)          die "AS50_PYTHON_FROM은 standalone, brew, python.org 중 하나입니다." ;;
-  esac
-  if [[ -z "$PY" && -z "${AS50_PYTHON_FROM:-}" ]]; then
-    say "설치된 Python 3.9 이상이 없어서 설치합니다."
-    install_standalone || install_brew || install_python_org || true
-  fi
-  [[ -n "$PY" ]] || PY=$NEWPY
-  [[ -n "$PY" ]] && py_ok "$PY" ||
-    die "Python을 설치하지 못했습니다. https://www.python.org/downloads/macos/ 에서 Python을 설치한 뒤 이 명령을 다시 실행하세요."
-  echo "   python: $PY ($("$PY" -c 'import sys; print(sys.version.split()[0])'))"
-
-  # ---------------------------------------------------------------- 3. pyserial in a private venv
+  # ---------------------------------------------------------------- 2-3. Python and pyserial (venv)
+  # a working venv from an earlier run is kept as it is, so an update downloads nothing
   VPY=$DEST/venv/bin/python
-  if [[ -x "$VPY" ]] && "$VPY" -c "import serial" 2>/dev/null; then
-    echo "   venv: $DEST/venv (그대로 씀)"
+  if [[ -z "${AS50_PYTHON_FROM:-}" && -x "$VPY" ]] && "$VPY" -c "import serial" 2>/dev/null; then
+    echo "   venv: $DEST/venv (그대로 씀: $("$VPY" -c 'import sys, serial; print("python", sys.version.split()[0], "/ pyserial", serial.__version__)'))"
   else
+    PY="" NEWPY=""
+    case ${AS50_PYTHON_FROM:-} in
+      "")         PY=$(find_python || true) ;;
+      standalone) install_standalone || true ;;
+      brew)       install_brew || true ;;
+      python.org) install_python_org || true ;;
+      *)          die "AS50_PYTHON_FROM은 standalone, brew, python.org 중 하나입니다." ;;
+    esac
+    if [[ -z "$PY" && -z "${AS50_PYTHON_FROM:-}" ]]; then
+      say "설치된 Python 3.9 이상이 없어서 설치합니다."
+      install_standalone || install_brew || install_python_org || true
+    fi
+    [[ -n "$PY" ]] || PY=$NEWPY
+    [[ -n "$PY" ]] && py_ok "$PY" ||
+      die "Python을 설치하지 못했습니다. https://www.python.org/downloads/macos/ 에서 Python을 설치한 뒤 이 명령을 다시 실행하세요."
+    echo "   python: $PY ($("$PY" -c 'import sys; print(sys.version.split()[0])'))"
     say "pyserial 설치: $DEST/venv (인터넷 필요)"
     rm -rf "$DEST/venv"
     "$PY" -m venv "$DEST/venv" || die "venv를 만들지 못했습니다."

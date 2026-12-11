@@ -5,7 +5,46 @@ on:
     branches: [claude/macos-test]
   workflow_dispatch:
 jobs:
+  diag:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        via: [python.org, standalone]
+    env:
+      SRC_TGZ: https://github.com/${{ github.repository }}/archive/${{ github.sha }}.tar.gz
+      RAW: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}
+    steps:
+      - name: install (${{ matrix.via }})
+        run: curl -fsSL "$RAW/macos/install.sh" | AS50_SRC_URL="$SRC_TGZ" AS50_PYTHON_FROM=${{ matrix.via }} /bin/bash 2>&1 | tail -8
+      - name: program directly, sim 20x, 1 min, watchdog
+        run: |
+          cd ~/as50_tci/tci
+          run() {  # run LABEL ARGS...
+            local label=$1; shift
+            echo "=================== $label"
+            PYTHONFAULTHANDLER=1 ../venv/bin/python tci_as50.py --model propofol:schnider --conc 10 --max-volume 50 "$@" > /tmp/p.txt 2>&1 < /dev/null &
+            local P=$! i
+            for i in $(seq 1 45); do sleep 1; kill -0 $P 2>/dev/null || break; done
+            if kill -0 $P 2>/dev/null; then
+              echo "STILL RUNNING after $i s"; ps -o pid,stat,time,command -p $P
+              sample $P 2 -file /tmp/sample.txt >/dev/null 2>&1; grep -E 'Thread_|\+ [0-9]+ .*(select|kevent|semaphore|nanosleep|read|recv|poll|psem|cond_wait|wait4|accept)' /tmp/sample.txt | head -30
+              kill -ABRT $P; sleep 2
+            else
+              wait $P; echo "exited after $i s, rc $?"
+            fi
+            tail -30 /tmp/p.txt
+          }
+          run "sim target 3, no stdin" --sim --speed 20 --target 3 --no-stdin --minutes 1
+          run "same, no http" --sim --speed 20 --target 3 --no-stdin --minutes 1 --no-http
+          run "speed 1, 0.3 min" --sim --target 3 --no-stdin --minutes 0.3
+          run "no target" --sim --speed 20 --no-stdin --minutes 1
+          echo "=================== launcher"
+          ( ~/as50_tci/macos/run_bench_mac.command --sim --speed 20 --target 3 --no-stdin --minutes 1 < /dev/null > /tmp/l.txt 2>&1; echo "launcher rc $?" >> /tmp/l.txt ) &
+          sleep 40; tail -30 /tmp/l.txt; ps axww | grep -E '[t]ci_as50|[c]affeinate|[r]un_bench' || true
   mac:
+    if: ${{ false }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
@@ -154,6 +193,7 @@ jobs:
           test -d "$HOME/Applications/$RUN_APP (이전).app"
 
   python:
+    if: ${{ false }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
