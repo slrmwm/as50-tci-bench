@@ -41,6 +41,7 @@
 | `test_idle_alarm.py` | 대기 알람(PUMP IS IDLE), STOP 뒤 RUNNING 지연, fail-safe 무응답, 속도 변경 때 흐름 끊김에 대한 TVI 맞추기를 가상 펌프로 확인 (몇 분, 마지막 줄 ALL IDLE CHECKS OK) |
 | `run_bench.command` | 실기 물 시험 실행기: Finder에서 더블클릭하면 Terminal 창(펌프 통신)과 상태 화면이 함께 뜸 |
 | `install_launcher.command` | 위 실행기를 누르는 버튼 앱 `~/Applications/AS50 TCI 실행.app`을 만듦(Dock에 끌어다 두면 한 번 클릭으로 실행). 이미 실행 중이면 창만 앞으로 가져옴. 폴더를 옮기면 다시 실행 |
+| `../macos/install.sh` | Mac용 원클릭 설치기(한 줄 명령): Python(없으면 받아 둠)·pyserial, `~/Applications`의 「AS50 TCI 실행」·「AS50 TCI 연습」 앱. 실행기는 `../macos/run_bench_mac.command`. 위 두 `.command`와 `~/as50venv`는 건드리지 않음. 자세한 내용은 [README](../README.md) 「Mac에 원클릭 설치」 |
 | `../windows/install.ps1` | Windows 10·11 노트북용 원클릭 설치기(한 줄 명령 또는 압축본의 `install.cmd`): Python·pyserial, 시작 메뉴 항목 「AS50 TCI 실행」·「AS50 TCI 연습」. 실행기는 `../windows/run_bench_windows.py`. 자세한 내용은 [README](../README.md) 「Windows 노트북에 원클릭 설치」 |
 | `../linux/install.sh` | Linux(Omarchy) 노트북용 원클릭 설치기: pyserial, USB 어댑터 권한, 앱 실행기 항목 「AS50 TCI 실행」·「AS50 TCI 연습」. 실행기는 `../linux/run_bench_linux.sh`. 자세한 내용은 [README](../README.md) 「Linux 노트북에 원클릭 설치」 |
 | `logs/serial_<시각>.log` | 실기에서 펌프와 주고받은 모든 메시지(시각, TX/RX/TIMEOUT). fail-safe 직전 통신을 확인할 때 봄. `--no-trace`로 끔 |
@@ -88,6 +89,8 @@ Marsh와 Schüttler에 대해 알아 둘 점:
 - 새 모델 8분 실행(20배속, 70 kg 50세 남): Marsh ke0 0.26 효과처 3 mcg/mL는 263초에 99%, Ce 최대 3.0012. Schüttler 효과처 1 mcg/mL는 172초에 99%, Ce 최대 1.0007, 8분 시점 42.7 mL/h(2.5 mg/mL).
 
 ## 1. Mac 준비
+
+한 줄 설치기(`curl -fsSL https://raw.githubusercontent.com/slrmwm/as50-tci-bench/main/macos/install.sh | bash`, [README](../README.md) 「Mac에 원클릭 설치」)를 쓰면 Python·pyserial 설치와 실행 앱 만들기를 알아서 합니다. 그때 Python은 `~/as50_tci/venv/bin/python`입니다. 아래는 손으로 할 때입니다.
 
 macOS 기본 python3에는 pyserial이 없습니다. 그래서 가상환경(venv)을 하나 만들어 씁니다. 이전 AS50 시험에서 만든 venv가 있으면 그것을 써도 됩니다.
 

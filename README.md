@@ -7,7 +7,7 @@
 
 Baxter Auto Syringe AS50 시린지 펌프를 Mac, Linux, Windows 노트북에서 RS-232로 제어해 목표농도조절주입(TCI)을 재현하는 컨트롤러입니다. 계산은 [stanpumpR](https://github.com/StevenLShafer/stanpumpR) TCI 알고리즘(Shafer–Gregg 1992)을 Python으로 옮긴 엔진이 하고, 화면 구성과 단축키는 아산펌프 2.1.5를 참고했습니다.
 
-현재 버전: **0.7.1** ([CHANGELOG](CHANGELOG.md)) · [English README](README.en.md)
+현재 버전: **0.8.0** ([CHANGELOG](CHANGELOG.md)) · [English README](README.en.md)
 
 ![프로포폴 Schnider 효과처 TCI: 목표 3에서 2.5 mcg/mL로 낮춤, BIS 기록이 그래프 세로선으로 표시됨](docs/screenshots/01-main-one-pump.png)
 
@@ -21,6 +21,28 @@ Baxter Auto Syringe AS50 시린지 펌프를 Mac, Linux, Windows 노트북에서
 | <img src="docs/screenshots/02-pump-reset-banner.png" width="430"><br>**펌프 초기화**: 지난 세션의 TVI·속도·VTBI가 남은 펌프를 노란 띠로 알림 | <img src="docs/screenshots/07-time-window.png" width="430"><br>**시간 창 15/30/60분·전체**: ‹ › 버튼으로 지난 기록 보기, 「지금으로」 |
 | <img src="docs/screenshots/04-event-f11.png" width="430"><br>**이벤트 기록(F11)**: BIS, 이벤트 종류, 징후·약물·메모 | <img src="docs/screenshots/05-history-f12.png" width="430"><br>**기록 표(F12)**: 기록 순간의 BIS와 모델 Ce, 기록지 CSV |
 | <img src="docs/screenshots/06-drug-info-f2.png" width="430"><br>**약물 정보(F2)**: 환자·약물·모델·PK 파라미터·tPeak | <img src="docs/screenshots/08-add-pump-2.png" width="430"><br>**펌프 2 연결**: 실행 중에 두 번째 펌프를 붙임(물만 확인) |
+
+## Mac에 원클릭 설치
+
+macOS 11 이상(Apple silicon, Intel)용입니다. 관리자 비밀번호는 필요 없습니다. 「터미널」(⌘+Space → 터미널)에 한 줄을 붙여 넣습니다.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/slrmwm/as50-tci-bench/main/macos/install.sh | bash
+```
+
+인터넷이 없는 곳에서는 [Releases](https://github.com/slrmwm/as50-tci-bench/releases)의 압축 파일을 옮겨 풀고 `bash macos/install.sh`를 실행합니다(Python과 pyserial을 받아야 하므로, 처음 설치는 인터넷이 되는 곳에서 하세요).
+
+설치기가 하는 일입니다. 다시 실행하면 업데이트되고, 기록(`tci/logs`)은 남습니다.
+
+1. 프로그램을 `~/as50_tci`에 복사합니다.
+2. 프로그램 전용 Python 3.14를 `~/as50_tci/python`에 받아 둡니다(약 24 MB). [python-build-standalone](https://github.com/astral-sh/python-build-standalone)(uv가 쓰는 독립 실행형 CPython)의 고정 판을 SHA-256으로 확인한 뒤 풀기만 하므로 관리자 비밀번호가 필요 없고, 이 Mac에 있던 Python은 건드리지 않으며, Homebrew 업그레이드에도 바뀌지 않습니다. 테스트한 것과 같은 Python이 모든 Mac에 깔리는 셈입니다. 내려받기가 안 될 때만 이 Mac에 있는 Python 3.9 이상(Homebrew, python.org, Xcode Command Line Tools)을 쓰고, 그것도 없으면 `brew install python`을 합니다.
+3. `~/as50_tci/venv`에 pyserial을 설치합니다.
+4. `~/Applications`에 「AS50 TCI 실행」(실제 펌프)과 「AS50 TCI 연습」(가상 펌프) 앱을 만듭니다. Launchpad나 Spotlight에서 찾고, Dock에 끌어다 두면 한 번 클릭으로 실행합니다.
+
+「AS50 TCI 실행」을 누르면 터미널 창(펌프 통신)이 뜨고, 프로그램이 준비되면 기본 브라우저에 상태 화면이 열립니다. 기본값은 `tci/run_bench.command`와 같고(프로포폴 Schnider, 10 mg/mL, 50 mL), 목표가 없으니 F5 전에는 주입하지 않습니다. 이미 실행 중이면 새로 띄우지 않고 터미널과 상태 화면만 앞으로 가져옵니다. 프로그램이 도는 동안 Mac이 저절로 잠들지 않습니다(`caffeinate -i`, 노트북 덮개를 닫으면 잠듦). 포트는 처음 보이는 `/dev/cu.usbserial-*`(PL2303·FTDI; 이 프로젝트의 PL2303은 `/dev/cu.usbserial-10330`)를 쓰고, CH340·CP210x 이름도 찾습니다. 다른 포트는 `AS50_PORT=/dev/cu.usbserial-XXXX ~/as50_tci/macos/run_bench_mac.command`로 고릅니다. 터미널 창은 닫지 말고, 끝낼 때는 펌프 LOCK을 풀고 그 창에서 `q`를 누릅니다. 앱 지우기: `bash ~/as50_tci/macos/uninstall.sh`.
+
+- **이미 쓰던 Mac 설정은 그대로입니다:** `~/as50venv`, `tci/run_bench.command`와 그 폴더는 건드리지 않습니다. `tci/install_launcher.command`로 만든 「AS50 TCI 실행」 앱이 있으면 「AS50 TCI 실행 (이전)」으로 이름만 바꿔 남깁니다. Dock에 둔 아이콘은 이름이 바뀐 앱을 따라가므로 전처럼 그 폴더를 실행합니다.
+- GitHub의 Mac(macOS 26 Apple silicon, macOS 15 Intel)에서 한 줄 설치, 다시 실행(기록 유지, 아무것도 다시 받지 않음), 이전 실행 앱 보존, 「AS50 TCI 연습」 앱 클릭 → 터미널과 가상 펌프 → 상태 화면, 두 번째 클릭은 새로 띄우지 않음, 어댑터가 없을 때와 venv가 깨졌을 때 안내, 엔진 시험, 압축본 설치와 앱 지우기를 확인했습니다. Python은 전용 3.14.11 말고도 Homebrew, python.org, 이미 있는 Python으로 설치되는 경로를 확인했습니다(0.8.0). 실제 어댑터와 펌프, 실제 Mac에서는 아직 시험하지 않았습니다.
 
 ## Linux 노트북에 원클릭 설치 (Omarchy)
 
@@ -84,7 +106,7 @@ python3 tci_as50.py --sim --speed 10 --model propofol:schnider
 python3 tci_as50.py --port /dev/cu.usbserial-XXXX --model propofol:schnider --conc 10 --max-volume 50 --age 50 --weight 70 --height 170 --sex male
 ```
 
-또는 Finder에서 `tci/run_bench.command`를 더블클릭합니다. Linux 포트 이름은 `/dev/ttyUSB0` 꼴입니다.
+또는 Finder에서 `tci/run_bench.command`를 더블클릭합니다(한 줄 설치를 했다면 「AS50 TCI 실행」 앱). Linux 포트 이름은 `/dev/ttyUSB0` 꼴입니다.
 
 검증 테스트:
 
@@ -107,6 +129,7 @@ python3 test_idle_alarm.py
 | `tci/status.html` | 상태 화면 |
 | `tci/sim_as50.py` | 가상 AS50 |
 | `tci/test_*.py`, `tci/fixtures/` | stanpumpR 결과 대조, 대기 알람·무응답 시험 |
+| `macos/` | Mac 설치기(`install.sh`), 실행기(`run_bench_mac.command`, 연습용 `run_sim_mac.command`), 아이콘, `uninstall.sh` |
 | `linux/` | Linux 설치기(`install.sh`), 실행기(`run_bench_linux.sh`), 아이콘, `uninstall.sh` |
 | `windows/` | Windows 설치기(`install.ps1`, 압축본용 `install.cmd`), 실행기(`run_bench_windows.py`), 아이콘, `uninstall.cmd` |
 | `docs/screenshots/` | 상태 화면 캡처(0.5.1, 가상 펌프) |

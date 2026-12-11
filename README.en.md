@@ -7,7 +7,7 @@
 
 A controller that reproduces target-controlled infusion (TCI) with a Baxter Auto Syringe AS50 pump, driven from a Mac, Linux or Windows laptop over RS-232. The calculation is a Python port of the [stanpumpR](https://github.com/StevenLShafer/stanpumpR) TCI algorithm (Shafer & Gregg 1992). The status-screen layout and shortcut keys borrow from Asan Pump 2.1.5.
 
-Current version: **0.7.1** ([CHANGELOG](CHANGELOG.md)) · [한국어 README](README.md) · [Detailed guide (Korean)](tci/README_TCI.md)
+Current version: **0.8.0** ([CHANGELOG](CHANGELOG.md)) · [한국어 README](README.md) · [Detailed guide (Korean)](tci/README_TCI.md)
 
 ![Propofol Schnider effect-site TCI: target lowered from 3 to 2.5 mcg/mL, BIS records shown as vertical lines](docs/screenshots/01-main-one-pump.png)
 
@@ -21,6 +21,28 @@ The screenshots were taken from the simulator (`--sim --speed 20`) in a 1440×90
 | <img src="docs/screenshots/02-pump-reset-banner.png" width="430"><br>**Pump reset**: a pump still holding TVI, rate and VTBI from an earlier session shows a banner | <img src="docs/screenshots/07-time-window.png" width="430"><br>**Time window 15 / 30 / 60 min or whole case**: ‹ › to look back, "back to now" |
 | <img src="docs/screenshots/04-event-f11.png" width="430"><br>**Event record (F11)**: BIS, event, signs, drug, amount, note | <img src="docs/screenshots/05-history-f12.png" width="430"><br>**Record table (F12)**: BIS and model Ce at each record, record-sheet CSV |
 | <img src="docs/screenshots/06-drug-info-f2.png" width="430"><br>**Drug information (F2)**: patient, drug, model, PK parameters, tPeak | <img src="docs/screenshots/08-add-pump-2.png" width="430"><br>**Add pump 2** while running (water check) |
+
+## One-click install on a Mac
+
+For macOS 11 or later (Apple silicon or Intel). No administrator password is needed. Paste one line into Terminal (⌘+Space → Terminal):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/slrmwm/as50-tci-bench/main/macos/install.sh | bash
+```
+
+Without internet, copy the archive from [Releases](https://github.com/slrmwm/as50-tci-bench/releases), unpack it and run `bash macos/install.sh` (the first install downloads Python and pyserial, so do it where there is internet).
+
+What the installer does. Running it again updates the program; records in `tci/logs` stay.
+
+1. Copies the program to `~/as50_tci`.
+2. Puts a Python 3.14 of its own in `~/as50_tci/python` (about 24 MB): a pinned [python-build-standalone](https://github.com/astral-sh/python-build-standalone) build (the standalone CPython that uv uses), checked against its SHA-256 and only unpacked, so no administrator password is needed, any Python already on the Mac is left alone, and Homebrew upgrades do not change it. So every Mac gets the Python that was tested. Only if that download fails does it use a Python 3.9+ already on the Mac (Homebrew, python.org, Xcode Command Line Tools), else `brew install python`.
+3. Installs pyserial in `~/as50_tci/venv`.
+4. Creates the apps "AS50 TCI 실행" (real pump) and "AS50 TCI 연습" (simulated pump) in `~/Applications`. Find them in Launchpad or Spotlight; drag them to the Dock for one-click start.
+
+"AS50 TCI 실행" opens a Terminal window for pump communication and, once the program is up, the status screen in the default browser. Defaults match `tci/run_bench.command` (propofol Schnider, 10 mg/mL, 50 mL), and with no target nothing is infused before F5. If the program is already running, the app only brings Terminal and the status screen forward. While the program runs the Mac does not go to sleep by itself (`caffeinate -i`; closing a laptop lid still sleeps it). The first `/dev/cu.usbserial-*` (PL2303, FTDI) is used, and CH340 and CP210x names are found too; pick another with `AS50_PORT=/dev/cu.usbserial-XXXX ~/as50_tci/macos/run_bench_mac.command`. Do not close the Terminal window; to end, release the pump LOCK and press `q` there. Remove the apps with `bash ~/as50_tci/macos/uninstall.sh`.
+
+- **An existing hand-made Mac setup stays as it is:** `~/as50venv`, `tci/run_bench.command` and its folder are not touched. An "AS50 TCI 실행" app made by `tci/install_launcher.command` is renamed "AS50 TCI 실행 (이전)" and kept; a Dock icon follows the rename, so it still runs that folder.
+- Checked on GitHub's Macs (macOS 26 Apple silicon, macOS 15 Intel): one-line install, running it again (records kept, nothing downloaded again), the old app kept, clicking "AS50 TCI 연습" → Terminal with the simulated pump → status screen, a second click starts nothing, the messages for no adapter and a broken venv, the engine tests, installing from an unpacked copy and removing the apps. Besides its own Python 3.14.11, installing with Homebrew, python.org and an existing Python was checked (0.8.0). Not yet tried with a real adapter and pump or on a real Mac.
 
 ## One-click install on a Linux laptop (Omarchy)
 
@@ -103,6 +125,7 @@ python3 test_idle_alarm.py
 | `tci/tci_pk.py` | Drug models (Eleveld, Schnider, Marsh, Minto, Gepts, remimazolam) |
 | `tci/status.html` | Status screen |
 | `tci/sim_as50.py` | Simulated AS50 |
+| `macos/` | Mac installer (`install.sh`), launchers (`run_bench_mac.command`, `run_sim_mac.command` for practice), icon, `uninstall.sh` |
 | `linux/` | Linux installer (`install.sh`), launcher (`run_bench_linux.sh`), icon, `uninstall.sh` |
 | `windows/` | Windows installer (`install.ps1`, `install.cmd` for an unpacked release), launcher (`run_bench_windows.py`), icon, `uninstall.cmd` |
 | `tci/test_*.py`, `tci/fixtures/` | Checks against stanpumpR results; idle-alarm and no-reply tests |

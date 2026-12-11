@@ -2,6 +2,36 @@
 
 버전 형식은 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다. 실기 검증을 마치지 않은 벤치 시험용이라 0.x로 둡니다. 버전 번호는 `tci/tci_as50.py`의 `__version__`에 있고, 터미널 첫 줄, 상태 화면 제목줄, 로그 첫 줄(`version`)에 찍힙니다.
 
+## [0.8.0] - 2026-12-11
+
+Mac에서도 한 줄로 설치하고 Launchpad·Dock에서 누르면 바로 뜨게 한 판입니다. 펌프 제어와 TCI 계산은 바뀌지 않았습니다.
+
+### 추가
+- **`macos/install.sh`**: macOS 11 이상(Apple silicon, Intel)용 원클릭 설치기. 터미널에서 `curl -fsSL https://raw.githubusercontent.com/slrmwm/as50-tci-bench/main/macos/install.sh | bash` 한 줄로 실행합니다. 관리자 비밀번호가 필요 없습니다.
+  - 프로그램을 `~/as50_tci`에 복사(`AS50_HOME`으로 바꿈). 다시 실행하면 업데이트, `tci/logs`·`venv`·`python`은 남김.
+  - Python: 전용 CPython 3.14.11을 `~/as50_tci/python`에 받음([python-build-standalone](https://github.com/astral-sh/python-build-standalone) 20261210, uv가 쓰는 독립 실행형 빌드, 릴리스의 SHA256SUMS 값으로 확인, 약 24 MB). 이 Mac의 다른 Python은 건드리지 않고 Homebrew 업그레이드에도 바뀌지 않습니다. 내려받기가 안 되면 이미 있는 Python 3.9+(Homebrew, python.org, Xcode Command Line Tools; `/usr/bin/python3`는 Command Line Tools가 있을 때만), 그것도 없으면 `brew install python`.
+  - pyserial은 `~/as50_tci/venv`에. 다시 실행할 때 venv가 멀쩡하면 아무것도 받지 않습니다.
+  - `~/Applications`에 「AS50 TCI 실행」(실제 펌프)과 「AS50 TCI 연습」(가상 펌프) 앱, 아이콘 `macos/as50-tci.icns`(Linux 아이콘에서 만듦). Launchpad·Spotlight에 바로 나오게 등록합니다.
+  - **이전 Mac 설정은 건드리지 않음:** `~/as50venv`, `tci/run_bench.command`와 그 폴더는 그대로입니다. `tci/install_launcher.command`가 만든 「AS50 TCI 실행」 앱은 지우지 않고 「AS50 TCI 실행 (이전)」으로 이름만 바꿉니다(Dock 아이콘은 이름이 바뀐 앱을 따라감).
+  - 받은 압축본에서 실행할 때 붙는 격리(quarantine) 표시를 설치된 사본에서 지웁니다(안 지우면 터미널이 `.command`를 열지 않음).
+- **`macos/run_bench_mac.command`**: Mac 실행기. 앱이 누르면 터미널 창에서 이것을 열고, 이미 실행 중이면 터미널과 상태 화면만 앞으로 가져옵니다(두 프로그램이 한 포트를 쓰지 않게). 포트는 `AS50_PORT` 또는 처음 보이는 `/dev/cu.usbserial*`(PL2303·FTDI), 그다음 `cu.PL2303*`·`cu.wchusbserial*`(CH340)·`cu.SLAB_USBtoUART*`(CP210x)·`cu.usbmodem*`. 기본값은 `tci/run_bench.command`와 같습니다. 프로그램이 도는 동안 `caffeinate -i`로 Mac이 저절로 잠들지 않게 하고, 끝나면 풉니다. venv가 깨졌으면(예: Homebrew Python을 지움) 설치 명령을 다시 실행하라고 알립니다. `macos/run_sim_mac.command`는 같은 실행기를 `--sim`으로.
+- `macos/uninstall.sh`(이 설치기가 만든 앱 두 개만 지움), README 「Mac에 원클릭 설치」 절(한국어·영어), `tci/README_TCI.md` 「Mac 준비」에 한 줄 설치 안내.
+
+### 고침 (`tci_as50.py`)
+- **상태 화면 서버가 켜질 때 최대 35초 멈추던 것:** Python 표준 `http.server`는 서버를 열 때 주소의 이름을 역방향으로 조회합니다(`socket.getfqdn('127.0.0.1')`). GitHub의 Mac에서 이 조회가 python.org Python 3.14.10·3.15.2와 Homebrew 3.14.10에서 35.0초 걸렸고(같은 Mac의 Homebrew 3.15.2, python-build-standalone 3.14.11, Xcode 3.9.6은 0.02초), 이 서버는 펌프 설정 전에 열리므로 그동안 펌프와 통신이 없습니다. 가상 펌프(20배속)는 이 사이에 통신 시간 초과로 빠져 시작하지 못했습니다. 이제 `StatusServer`가 그 조회를 건너뜁니다. 이름은 CGI 헤더에만 쓰이는 값이라 동작은 같습니다. 실제 Mac에서 이 지연이 있었는지는 확인하지 않았습니다.
+
+### 시험
+- GitHub Actions의 Mac 두 대(macOS 26.7.2 Apple silicon, macOS 15.8.3 Intel), macOS 기본 `/bin/bash` 3.2로 확인했습니다.
+  - `curl … | bash` 한 줄 설치: 전용 Python 3.14.11 내려받기와 SHA-256 확인, venv·pyserial 3.5, 앱 두 개(Info.plist 검사, 아이콘, 실행 파일), `AS50 TCI 0.8.0`.
+  - `tci/install_launcher.command`로 미리 만든 「AS50 TCI 실행」 앱은 「AS50 TCI 실행 (이전)」으로 바뀌고 내용은 그대로, `~/as50venv`도 그대로.
+  - 다시 실행(업데이트): venv를 그대로 쓰고 아무것도 받지 않음, `tci/logs` 유지, 이전 앱을 두 번 바꾸지 않음.
+  - 「AS50 TCI 연습」 앱을 `open`으로 누름 → 터미널 창에서 가상 펌프 → 상태 화면이 4–5초 만에 응답, `caffeinate` 작동. 두 번째로 연습·실행 앱을 눌러도 프로그램은 하나. 프로그램이 끝나면 `caffeinate`도 끝남.
+  - 실행기로 가상 펌프 1분(20배속) 끝까지 4초, exit 0. 어댑터가 없으면 안내 후 exit 1. venv가 없으면 설치 명령을 알려 주고 exit 1.
+  - `test_tci_engine.py` ALL OK. 압축본에서 다른 폴더로 설치(원본의 `tci/logs`·`venv`는 복사 안 함)와 `macos/uninstall.sh`(이 설치기가 만든 앱 두 개만 지우고 이전 앱은 남김).
+  - Python 경로: Homebrew(`brew install python`), 이미 있는 Python(Apple silicon·Intel), python.org 3.14.10(`AS50_PYTHON`)으로도 설치와 가상 펌프 실행 통과. 위 고침 전에는 python.org Python에서 가상 펌프가 시작하지 못했고, 고친 뒤 5초에 끝났습니다.
+- `test_idle_alarm.py`는 GitHub의 Mac에서 「idle tone not kept short」로 실패합니다(대기음 한 번 평균, 기준 3.0초 미만: 40배속 ON 3.44초, 10배속 ON 3.14초). 0.7.2 코드도 같은 Mac에서 똑같이 실패(40배속 ON 3.94초)하므로 이번 변경 때문이 아닙니다. 이 시험은 가상 펌프를 실제보다 빠르게 돌리는데, 이 가상머신은 7.5 ms 잠들기가 약 26 ms 걸려(Python 종류와 무관하게 측정) 명령마다 가상 시간이 더 흐르는 것으로 보입니다. Linux에서는 통과합니다(ON 1.88초). 실제 속도(1배속)의 Mac에서는 이 시험으로 확인하지 않았습니다.
+- 아직: 실제 Mac, 실제 USB-RS232 어댑터와 펌프.
+
 ## [0.7.2] - 2026-12-09
 
 속도 조절 주기를 문서로 바로잡은 판입니다. 프로그램 동작은 바뀌지 않았습니다.
