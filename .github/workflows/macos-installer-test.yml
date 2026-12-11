@@ -4,8 +4,43 @@ on:
   push:
     branches: [claude/macos-test]
   workflow_dispatch:
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
 jobs:
+  idle-test:
+    # test_idle_alarm.py runs the simulated pump 40x faster than real time; compare 0.7.2 and this build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+        case: ["0.7.2 at 40x", "this build at 40x", "this build at 10x"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: ${{ matrix.case }}
+        run: |
+          curl -fsSL -o /tmp/pbs.tgz "https://github.com/astral-sh/python-build-standalone/releases/download/20261210/cpython-3.14.11%2B20261210-aarch64-apple-darwin-install_only.tar.gz"
+          mkdir -p /tmp/pbs && tar -xzf /tmp/pbs.tgz -C /tmp/pbs
+          /tmp/pbs/python/bin/python3 -m venv /tmp/v && /tmp/v/bin/pip -q install pyserial
+          case "${{ matrix.case }}" in
+            "0.7.2 at 40x") git fetch -q --depth 1 origin tag v0.7.2 && git checkout -q v0.7.2; SPEED=40 ;;
+            "this build at 40x") SPEED=40 ;;
+            "this build at 10x") SPEED=10 ;;
+          esac
+          grep '^__version__' tci/tci_as50.py
+          cd tci
+          set +e
+          /tmp/v/bin/python -c "import sys; sys.argv=['x']; import test_idle_alarm as t; t.SPEED=$SPEED; t.main()" > /tmp/idle.txt 2>&1
+          rc=$?
+          set -e
+          grep -E 'tone per raise|Error' /tmp/idle.txt || true
+          tail -2 /tmp/idle.txt
+          echo "RESULT: rc $rc at ${SPEED}x"
+
   mac:
+    if: ${{ false }}   # passed on 98d70b6; only the idle test runs here
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
@@ -158,6 +193,7 @@ jobs:
           test -d "$HOME/Applications/$RUN_APP (이전).app"
 
   python:
+    if: ${{ false }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
