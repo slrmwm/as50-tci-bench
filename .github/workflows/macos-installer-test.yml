@@ -5,51 +5,51 @@ on:
     branches: [claude/macos-test]
   workflow_dispatch:
 jobs:
-  diag:
+  timer-bench:
+    # why the installer avoids python.org's macOS Python: 100 short sleeps on the main thread while another
+    # thread waits in select() (as the status-screen server does), per Python build
     runs-on: macos-latest
-    timeout-minutes: 20
-    env:
-      SRC_TGZ: https://github.com/${{ github.repository }}/archive/${{ github.sha }}.tar.gz
-      RAW: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}
+    timeout-minutes: 10
     steps:
-      - name: install with python.org Python
-        run: curl -fsSL "$RAW/macos/install.sh" | AS50_SRC_URL="$SRC_TGZ" AS50_PYTHON_FROM=python.org /bin/bash 2>&1 | tail -4
-      - name: python.org Python.app, App Nap, Terminal
+      - name: sleep(7.5 ms) x 100 with a second thread
         run: |
-          PYAPP=/Library/Frameworks/Python.framework/Versions/3.14/Resources/Python.app
-          plutil -p "$PYAPP/Contents/Info.plist" | grep -E 'Identifier|LSUIElement|LSBackground|NSAppSleep|AppNap' || true
-          BREWAPP=$(ls -d "$(brew --prefix)"/opt/python@3*/Frameworks/Python.framework/Versions/3*/Resources/Python.app 2>/dev/null | head -1)
-          echo "brew Python.app: $BREWAPP"; [ -n "$BREWAPP" ] && plutil -p "$BREWAPP/Contents/Info.plist" | grep -E 'Identifier|LSUIElement|LSBackground' || true
-          cd ~/as50_tci/tci
-          run() {  # run LABEL ARGS...
-            local label=$1; shift
-            echo "=================== $label"
-            local t0=$(date +%s)
-            ../venv/bin/python tci_as50.py --model propofol:schnider --conc 10 --max-volume 50 --sim --speed 20 --target 3 --no-stdin --minutes 1 "$@" > /tmp/p.txt 2>&1 < /dev/null &
-            local P=$! i
-            for i in $(seq 1 45); do sleep 1; kill -0 $P 2>/dev/null || break; done
-            if kill -0 $P 2>/dev/null; then echo "SLOW: still running after $i s"; kill -9 $P; else echo "OK: exited after $(( $(date +%s) - t0 )) s"; fi
-            grep -E 'DEV=|reached|COMMTIMEOUT' /tmp/p.txt | head -4
-          }
-          run "baseline (background shell)"
-          defaults write org.python.python NSAppSleepDisabled -bool YES
-          run "NSAppSleepDisabled=YES for org.python.python"
-          defaults delete org.python.python NSAppSleepDisabled
-          run "baseline again"
-          echo "=================== in a Terminal window"
-          printf '%s\n' '#!/bin/bash' 'cd ~/as50_tci/tci' 't0=$(date +%s)' \
-            '../venv/bin/python tci_as50.py --model propofol:schnider --conc 10 --max-volume 50 --sim --speed 20 --target 3 --no-stdin --minutes 1 > /tmp/term.txt 2>&1' \
-            'echo "terminal run took $(( $(date +%s) - t0 )) s" > /tmp/term_done.txt' > /tmp/termrun.command
-          chmod +x /tmp/termrun.command; open -a Terminal /tmp/termrun.command
-          for i in $(seq 1 60); do sleep 1; [ -s /tmp/term_done.txt ] && break; done
-          cat /tmp/term_done.txt 2>/dev/null || echo "SLOW: Terminal run not done after $i s"
-          grep -E 'DEV=|reached|COMMTIMEOUT' /tmp/term.txt | head -4
-          echo "=================== Terminal run, Terminal hidden"
-          rm -f /tmp/term_done.txt; open -a Terminal /tmp/termrun.command; sleep 1; osascript -e 'tell application "System Events" to set visible of process "Terminal" to false' || true
-          for i in $(seq 1 60); do sleep 1; [ -s /tmp/term_done.txt ] && break; done
-          cat /tmp/term_done.txt 2>/dev/null || echo "SLOW: hidden Terminal run not done after $i s"
+          cat > /tmp/bench.py <<'PY'
+          import selectors, socket, sys, threading, time
+          from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+          def bench(label, bg):
+              stop = threading.Event()
+              t = threading.Thread(target=bg, args=(stop,), daemon=True); t.start(); time.sleep(0.3)
+              t0 = time.monotonic()
+              for _ in range(100):
+                  time.sleep(0.0075)
+              dt = time.monotonic() - t0
+              stop.set(); t.join(3)
+              print(f"   {label:34s} {dt:6.2f} s  (ideal 0.75)", flush=True)
+          def idle(stop): stop.wait()
+          def sleeper(stop):
+              while not stop.is_set(): time.sleep(0.5)
+          def poll(stop):
+              s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen()
+              sel = selectors.PollSelector(); sel.register(s, selectors.EVENT_READ)
+              while not stop.is_set(): sel.select(0.5)
+          def httpd(stop):
+              srv = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+              threading.Thread(target=srv.serve_forever, daemon=True).start(); stop.wait(); srv.shutdown()
+          print(sys.version.split()[0], sys.base_prefix, flush=True)
+          bench("other thread waits on an Event", idle)
+          bench("other thread sleep(0.5) loop", sleeper)
+          bench("other thread poll(0.5) on a socket", poll)
+          bench("ThreadingHTTPServer.serve_forever", httpd)
+          PY
+          curl -fsSL -o /tmp/pbs.tgz "https://github.com/astral-sh/python-build-standalone/releases/download/20261210/cpython-3.14.11%2B20261210-aarch64-apple-darwin-install_only.tar.gz"
+          mkdir -p /tmp/pbs && tar -xzf /tmp/pbs.tgz -C /tmp/pbs
+          for py in /Library/Frameworks/Python.framework/Versions/3.*/bin/python3 /opt/homebrew/opt/python@3.*/bin/python3.* /tmp/pbs/python/bin/python3 /usr/bin/python3; do
+            case $py in *-config|*t) continue ;; esac
+            [ -x "$py" ] || continue
+            echo "== $py"; perl -e 'alarm shift; exec @ARGV' 120 "$py" /tmp/bench.py || echo "   (failed or timed out)"
+          done
+
   mac:
-    if: ${{ false }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
@@ -104,6 +104,8 @@ jobs:
           test -x ~/as50_tci/macos/run_bench_mac.command
           test -x ~/as50_tci/macos/run_sim_mac.command
           grep 'python:' /tmp/install1.txt
+          grep -q "python: $HOME/as50_tci/python/bin/python3 (3.14.11)" /tmp/install1.txt
+          ~/as50_tci/python/bin/python3 -c "import sys; print(sys.base_prefix)"
           file ~/as50_tci/macos/as50-tci.icns
 
       - name: second run (update) is quiet and keeps logs and the old app
@@ -198,16 +200,14 @@ jobs:
           test -d "$HOME/Applications/$RUN_APP (이전).app"
 
   python:
-    if: ${{ false }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-latest, via: standalone }
-          - { os: macos-15-intel, via: standalone }
-          - { os: macos-latest, via: python.org }
+          - { os: macos-latest, via: system }
+          - { os: macos-15-intel, via: system }
           - { os: macos-latest, via: brew }
     env:
       SRC_TGZ: https://github.com/${{ github.repository }}/archive/${{ github.sha }}.tar.gz
@@ -219,10 +219,10 @@ jobs:
           used=$(sed -n 's/^   python: \([^ ]*\) .*/\1/p' /tmp/install.txt)
           echo "python used: $used"
           case ${{ matrix.via }} in
-            standalone) test "$used" = "$HOME/as50_tci/python/bin/python3" ;;
-            python.org) test "$used" = /Library/Frameworks/Python.framework/Versions/3.14/bin/python3 ;;
+            system)     case $("$used" -c 'import sys; print(sys.base_prefix)') in /Library/Frameworks/Python.framework/*) echo "python.org picked"; exit 1 ;; esac ;;
             brew)       test "$used" = "$(brew --prefix)/bin/python3" ;;
           esac
+          test ! -e ~/as50_tci/python
           V=~/as50_tci/venv/bin/python
           $V -c "import sys, serial; print(sys.version, serial.__version__)"
           test "$($V ~/as50_tci/tci/tci_as50.py --version)" = "AS50 TCI 0.8.0"

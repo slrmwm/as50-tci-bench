@@ -7,10 +7,10 @@
 #
 # What it does
 #   1. copies the program to ~/as50_tci (AS50_HOME=... to change); logs in ~/as50_tci/tci/logs are kept
-#   2. Python 3.9+: uses one that is already installed (python.org, Homebrew, Apple's Command Line Tools);
-#      if there is none, downloads a standalone CPython 3.14 (python-build-standalone, the build that uv
-#      uses; SHA-256 checked) into ~/as50_tci/python, for this user only, no password. If that download
-#      fails: Homebrew (if installed), then the python.org installer (asks for the password once).
+#   2. Python: its own CPython 3.14 in ~/as50_tci/python (python-build-standalone, the standalone build
+#      that uv uses; pinned release, SHA-256 checked), for this user only, no password, the system Python
+#      untouched. Only if that download fails: a Homebrew or Command Line Tools Python 3.9+ already on the
+#      Mac, else `brew install python`. python.org's macOS Python is not used (see find_python).
 #   3. pyserial in a private venv: ~/as50_tci/venv
 #   4. apps "AS50 TCI 실행" and "AS50 TCI 연습" (simulated pump) in ~/Applications
 #      (Launchpad, Spotlight; drag them to the Dock)
@@ -19,8 +19,8 @@
 # renamed "AS50 TCI 실행 (이전)" and keeps working (a Dock icon for it follows the rename).
 # Run it again to update; it skips steps that are already done.
 # AS50_SRC_URL=<tar.gz URL> installs another archive (a test build) instead of the v$VERSION tag.
-# AS50_PYTHON_FROM=standalone|brew|python.org skips the search for an installed Python and installs it
-# that way (used to test those paths).
+# AS50_PYTHON_FROM=standalone|system|brew forces one way of getting Python (used to test those paths);
+# AS50_PYTHON=<python3 path> uses that Python for the venv instead.
 set -euo pipefail
 
 # Everything runs inside main(), called on the last line, so that `curl ... | bash` has read the whole
@@ -84,22 +84,23 @@ main() {
   # ---------------------------------------------------------------- 2. finding or installing Python
   # usable: a real Python 3.9+ with venv and ensurepip
   py_ok() { [[ -x "$1" ]] && "$1" -c 'import sys, venv, ensurepip; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; }
+  # A Python already on the Mac, for when the standalone download fails: Homebrew, python3 on PATH, then
+  # Apple's Command Line Tools python3 (/usr/bin/python3 is only a stub that opens an "install the
+  # command line developer tools" dialog until they are installed, so it is tried only if they are).
+  # python.org's macOS Python (/Library/Frameworks/Python.framework, also behind /usr/local/bin/python3)
+  # is skipped: on GitHub's Macs (2026-12-11) this program's control loop ran several times slower with
+  # python.org 3.14.11 and 3.15.2 while the status-screen server was up (the simulated pump timed out),
+  # and normally with the same versions from Homebrew or python-build-standalone.
   find_python() {
-    local c cands=()
-    [[ -n "${AS50_PYTHON:-}" ]] && cands+=("$AS50_PYTHON")
-    cands+=("$DEST/python/bin/python3")
-    # python.org installs, newest first
-    for c in $(ls -d /Library/Frameworks/Python.framework/Versions/3.* 2>/dev/null | sort -t. -k3,3nr); do
-      cands+=("$c/bin/python3")
-    done
-    cands+=(/opt/homebrew/bin/python3 /usr/local/bin/python3)
-    c=$(command -v python3 || true)
-    [[ -n "$c" && "$c" != /usr/bin/python3 ]] && cands+=("$c")
-    # Apple's /usr/bin/python3 is only a stub that opens a "install the command line developer tools"
-    # dialog until the Command Line Tools (or Xcode) are installed
-    xcode-select -p >/dev/null 2>&1 && cands+=(/usr/bin/python3)
-    for c in "${cands[@]}"; do
-      if py_ok "$c"; then echo "$c"; return 0; fi
+    local c
+    for c in /opt/homebrew/bin/python3 /usr/local/bin/python3 "$(command -v python3 || true)" /usr/bin/python3; do
+      [[ -n "$c" ]] || continue
+      if [[ "$c" == /usr/bin/python3 ]]; then xcode-select -p >/dev/null 2>&1 || continue; fi
+      py_ok "$c" || continue
+      case $("$c" -c 'import sys; print(sys.base_prefix)' 2>/dev/null) in
+        /Library/Frameworks/Python.framework/*) continue ;;
+      esac
+      echo "$c"; return 0
     done
     return 1
   }
@@ -136,24 +137,6 @@ main() {
     py_ok "$("$b" --prefix)/bin/python3" && NEWPY=$("$b" --prefix)/bin/python3
   }
 
-  # python.org macOS installer: the newest 3.14.x folder that has one, else a known good one. It installs
-  # into /Library/Frameworks, so it needs the administrator password (asked once by sudo).
-  install_python_org() {
-    local v vers url
-    vers=$(curl -fsSL https://www.python.org/ftp/python/ 2>/dev/null |
-           sed -n 's/.*href="\(3\.14\.[0-9][0-9]*\)\/".*/\1/p' | sort -t. -k3,3nr | head -4 || true)
-    for v in $vers 3.14.11; do
-      url="https://www.python.org/ftp/python/$v/python-$v-macos11.pkg"
-      curl -fsSL -o "$TMP/python.pkg" "$url" 2>/dev/null || continue
-      say "python.org Python $v 설치: 관리자 비밀번호를 한 번 묻습니다."
-      sudo installer -pkg "$TMP/python.pkg" -target / || return 1
-      py_ok /Library/Frameworks/Python.framework/Versions/3.14/bin/python3 &&
-        NEWPY=/Library/Frameworks/Python.framework/Versions/3.14/bin/python3
-      return
-    done
-    return 1
-  }
-
   # ---------------------------------------------------------------- 2-3. Python and pyserial (venv)
   # a working venv from an earlier run is kept as it is, so an update downloads nothing
   VPY=$DEST/venv/bin/python
@@ -162,19 +145,23 @@ main() {
   else
     PY="" NEWPY=""
     case ${AS50_PYTHON_FROM:-} in
-      "")         PY=$(find_python || true) ;;
-      standalone) install_standalone || true ;;
-      brew)       install_brew || true ;;
-      python.org) install_python_org || true ;;
-      *)          die "AS50_PYTHON_FROM은 standalone, brew, python.org 중 하나입니다." ;;
+      "")
+        if [[ -n "${AS50_PYTHON:-}" ]]; then PY=$AS50_PYTHON
+        elif py_ok "$DEST/python/bin/python3"; then PY=$DEST/python/bin/python3
+        elif install_standalone; then PY=$NEWPY
+        else
+          PY=$(find_python || true)
+          if [[ -n "$PY" ]]; then echo "   Python을 내려받지 못해 이 Mac에 있는 Python을 씁니다."
+          elif install_brew; then PY=$NEWPY
+          fi
+        fi ;;
+      standalone) install_standalone && PY=$NEWPY ;;
+      system)     PY=$(find_python || true) ;;
+      brew)       install_brew && PY=$NEWPY ;;
+      *)          die "AS50_PYTHON_FROM은 standalone, system, brew 중 하나입니다." ;;
     esac
-    if [[ -z "$PY" && -z "${AS50_PYTHON_FROM:-}" ]]; then
-      say "설치된 Python 3.9 이상이 없어서 설치합니다."
-      install_standalone || install_brew || install_python_org || true
-    fi
-    [[ -n "$PY" ]] || PY=$NEWPY
     [[ -n "$PY" ]] && py_ok "$PY" ||
-      die "Python을 설치하지 못했습니다. https://www.python.org/downloads/macos/ 에서 Python을 설치한 뒤 이 명령을 다시 실행하세요."
+      die "Python을 준비하지 못했습니다. 인터넷 연결을 확인하고 이 명령을 다시 실행하세요."
     echo "   python: $PY ($("$PY" -c 'import sys; print(sys.version.split()[0])'))"
     say "pyserial 설치: $DEST/venv (인터넷 필요)"
     rm -rf "$DEST/venv"
