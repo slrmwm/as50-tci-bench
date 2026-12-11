@@ -34,7 +34,11 @@ fi
 # ---------------------------------------------------------------- in the Terminal window
 printf '\033]0;%s\007' "AS50 TCI"
 cd "$ROOT/tci" || exit 1
-finish() { echo; read -r -p "$1 Enter를 누르면 창이 닫힙니다." _; exit "${2:-0}"; }
+finish() {  # finish [MESSAGE [EXIT_CODE]]: keep the window open until Enter
+  echo; [[ -n "${1:-}" ]] && echo "$1"
+  read -r -p "Enter를 누르면 창이 닫힙니다." _
+  exit "${2:-0}"
+}
 
 PY=""
 for c in "$ROOT/venv/bin/python" "$HOME/as50venv/bin/python"; do
@@ -88,4 +92,5 @@ AWAKE=$!
     --weight 70 --height 170 --age 50 --sex male "$@"
 rc=$?
 kill "$OPENER" "$AWAKE" 2>/dev/null
+wait "$OPENER" "$AWAKE" 2>/dev/null     # (no "Terminated" lines for them)
 finish "프로그램이 끝났습니다 (exit $rc)." "$rc"
