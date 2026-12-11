@@ -1,0 +1,196 @@
+# Test branch only (not merged into main): macOS installer, apps, launcher and tests on hosted Mac runners.
+name: macos-installer-test
+on:
+  push:
+    branches: [claude/macos-test]
+  workflow_dispatch:
+jobs:
+  mac:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    env:
+      SRC_TGZ: https://github.com/${{ github.repository }}/archive/${{ github.sha }}.tar.gz
+      RAW: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}
+      RUN_APP: AS50 TCI 실행
+      SIM_APP: AS50 TCI 연습
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: machine
+        run: |
+          sw_vers; uname -m; echo "bash: $BASH_VERSION (/bin/bash: $(/bin/bash -c 'echo $BASH_VERSION'))"
+          for p in python3 /usr/bin/python3 /opt/homebrew/bin/python3 /usr/local/bin/python3; do command -v "$p" >/dev/null && echo "$p -> $("$p" -c 'import sys; print(sys.executable, sys.version.split()[0])' 2>&1)"; done
+          ls -d /Library/Frameworks/Python.framework/Versions/* 2>/dev/null || true
+          xcode-select -p || true
+
+      - name: hand-made setup from before (install_launcher.command app, ~/as50venv)
+        run: |
+          mkdir -p ~/as50venv && echo keep > ~/as50venv/keep.txt
+          zsh tci/install_launcher.command
+          shasum "$HOME/Applications/$RUN_APP.app/Contents/MacOS/launcher" | tee /tmp/old_launcher.sha
+
+      - name: one-line install (curl | bash, macOS /bin/bash 3.2)
+        run: curl -fsSL "$RAW/macos/install.sh" | AS50_SRC_URL="$SRC_TGZ" /bin/bash 2>&1 | tee /tmp/install1.txt
+
+      - name: check install (apps, old app kept, venv, version)
+        run: |
+          set -x
+          ls -la ~/Applications
+          for a in "$RUN_APP" "$SIM_APP"; do
+            app="$HOME/Applications/$a.app"
+            plutil -lint "$app/Contents/Info.plist"
+            plutil -p "$app/Contents/Info.plist"
+            cat "$app/Contents/MacOS/launcher"
+            test -x "$app/Contents/MacOS/launcher"
+            test -s "$app/Contents/Resources/AppIcon.icns"
+            grep -q 'made by as50_tci macos/install.sh' "$app/Contents/MacOS/launcher"
+          done
+          grep -q -- '--app --sim' "$HOME/Applications/$SIM_APP.app/Contents/MacOS/launcher"
+          old="$HOME/Applications/$RUN_APP (이전).app"
+          test -d "$old"
+          shasum "$old/Contents/MacOS/launcher" | awk '{print $1}' | diff - <(awk '{print $1}' /tmp/old_launcher.sha)
+          test "$(cat ~/as50venv/keep.txt)" = keep
+          V=~/as50_tci/venv/bin/python
+          $V -c "import serial, sys; print(sys.executable, sys.version, serial.__version__)"
+          test "$($V ~/as50_tci/tci/tci_as50.py --version)" = "AS50 TCI 0.8.0"
+          test -x ~/as50_tci/macos/run_bench_mac.command
+          test -x ~/as50_tci/macos/run_sim_mac.command
+          grep 'python:' /tmp/install1.txt
+          file ~/as50_tci/macos/as50-tci.icns
+
+      - name: second run (update) is quiet and keeps logs and the old app
+        run: |
+          mkdir -p ~/as50_tci/tci/logs && echo keep > ~/as50_tci/tci/logs/keep.txt
+          curl -fsSL "$RAW/macos/install.sh" | AS50_SRC_URL="$SRC_TGZ" /bin/bash 2>&1 | tee /tmp/install2.txt
+          test "$(cat ~/as50_tci/tci/logs/keep.txt)" = keep
+          grep -q '그대로 씀' /tmp/install2.txt
+          ls ~/Applications
+          test "$(ls ~/Applications | grep -c '이전')" = 1
+
+      - name: the "연습" app opens Terminal with the simulated pump; a second click starts nothing
+        run: |
+          open "$HOME/Applications/$SIM_APP.app"
+          ok=0
+          for i in $(seq 1 120); do
+            sleep 1
+            if curl -s --max-time 2 http://127.0.0.1:8765/ | grep -q 'AS50 TCI Monitor'; then ok=1; break; fi
+          done
+          ps axww | grep -E '[t]ci_as50|[c]affeinate|[r]un_bench_mac' || true
+          test $ok = 1
+          echo "status screen after $i s"
+          curl -s http://127.0.0.1:8765/api/state | python3 -c "import json,sys; s=json.load(sys.stdin); print('sim', s['meta'].get('sim'), 'version', s['meta'].get('version'), 'state', s['pumps'][0].get('state'))"
+          curl -s http://127.0.0.1:8765/api/state | python3 -c "import json,sys; s=json.load(sys.stdin); assert s['meta']['sim'] is True and s['meta']['version']=='0.8.0'"
+          pgrep -f 'caffeinate -i -w' >/dev/null
+          open "$HOME/Applications/$SIM_APP.app"; open "$HOME/Applications/$RUN_APP.app"; sleep 8
+          test "$(pgrep -f '[t]ci_as50.py' | wc -l | tr -d ' ')" = 1
+          pkill -INT -f '[t]ci_as50.py' || true
+          sleep 5
+          pgrep -f '[t]ci_as50.py' && pkill -9 -f '[t]ci_as50.py' || true
+          sleep 2
+          if pgrep -fl 'caffeinate -i -w'; then echo 'caffeinate still running after the program ended'; exit 1; fi
+          ls -la ~/as50_tci/tci/logs
+
+      - name: launcher in a shell with the simulated pump runs to the end
+        run: |
+          cd /tmp
+          set +e
+          ~/as50_tci/macos/run_bench_mac.command --sim --speed 20 --target 3 --no-stdin --minutes 1 < /dev/null > /tmp/sim.txt 2>&1
+          rc=$?
+          set -e
+          tail -25 /tmp/sim.txt
+          echo "exit $rc"
+          test $rc = 0
+          grep -q '프로그램이 끝났습니다 (exit 0)' /tmp/sim.txt
+          sleep 1
+          if pgrep -fl 'caffeinate -i -w'; then echo 'caffeinate still running after the program ended'; exit 1; fi
+          ls -la ~/as50_tci/tci/logs
+
+      - name: launcher without an adapter explains and exits 1
+        run: |
+          set +e
+          ~/as50_tci/macos/run_bench_mac.command < /dev/null > /tmp/noport.txt 2>&1
+          rc=$?
+          set -e
+          cat /tmp/noport.txt; echo "exit $rc"
+          test $rc = 1
+          grep -q '어댑터가 보이지 않습니다' /tmp/noport.txt
+
+      - name: launcher with a broken venv says to run the installer again
+        run: |
+          mv ~/as50_tci/venv ~/as50_tci/venv.off
+          set +e
+          ~/as50_tci/macos/run_bench_mac.command --sim < /dev/null > /tmp/novenv.txt 2>&1
+          rc=$?
+          set -e
+          mv ~/as50_tci/venv.off ~/as50_tci/venv
+          cat /tmp/novenv.txt; echo "exit $rc"
+          test $rc = 1
+          grep -q 'install.sh | bash' /tmp/novenv.txt
+
+      - name: engine and idle-alarm tests with the installed venv
+        run: |
+          cd ~/as50_tci/tci
+          ../venv/bin/python test_tci_engine.py | tail -3
+          ../venv/bin/python test_idle_alarm.py | tail -3
+
+      - name: install from an unpacked copy (other folder; logs and venv of the source are not copied), uninstall
+        env:
+          AS50_HOME: ${{ runner.temp }}/as50 offline
+        run: |
+          mkdir -p tci/logs venv && echo x > tci/logs/source_log.txt && echo x > venv/source_venv.txt
+          bash macos/install.sh 2>&1 | tail -12
+          test -x "$AS50_HOME/venv/bin/python"
+          test ! -e "$AS50_HOME/tci/logs/source_log.txt"
+          test ! -e "$AS50_HOME/venv/source_venv.txt"
+          "$AS50_HOME/venv/bin/python" "$AS50_HOME/tci/tci_as50.py" --version
+          grep -F "$AS50_HOME" "$HOME/Applications/$RUN_APP.app/Contents/MacOS/launcher"
+          bash macos/uninstall.sh
+          test ! -e "$HOME/Applications/$RUN_APP.app"
+          test ! -e "$HOME/Applications/$SIM_APP.app"
+          test -d "$HOME/Applications/$RUN_APP (이전).app"
+
+  python:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, via: standalone }
+          - { os: macos-15-intel, via: standalone }
+          - { os: macos-latest, via: python.org }
+          - { os: macos-latest, via: brew }
+    env:
+      SRC_TGZ: https://github.com/${{ github.repository }}/archive/${{ github.sha }}.tar.gz
+      RAW: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}
+    steps:
+      - name: one-line install, Python from ${{ matrix.via }}
+        run: |
+          curl -fsSL "$RAW/macos/install.sh" | AS50_SRC_URL="$SRC_TGZ" AS50_PYTHON_FROM=${{ matrix.via }} /bin/bash 2>&1 | tee /tmp/install.txt
+          used=$(sed -n 's/^   python: \([^ ]*\) .*/\1/p' /tmp/install.txt)
+          echo "python used: $used"
+          case ${{ matrix.via }} in
+            standalone) test "$used" = "$HOME/as50_tci/python/bin/python3" ;;
+            python.org) test "$used" = /Library/Frameworks/Python.framework/Versions/3.14/bin/python3 ;;
+            brew)       test "$used" = "$(brew --prefix)/bin/python3" ;;
+          esac
+          V=~/as50_tci/venv/bin/python
+          $V -c "import sys, serial; print(sys.version, serial.__version__)"
+          test "$($V ~/as50_tci/tci/tci_as50.py --version)" = "AS50 TCI 0.8.0"
+          head -3 ~/as50_tci/venv/pyvenv.cfg
+          ls ~/Applications
+
+      - name: a later run without AS50_PYTHON_FROM keeps the venv
+        run: |
+          curl -fsSL "$RAW/macos/install.sh" | AS50_SRC_URL="$SRC_TGZ" /bin/bash 2>&1 | tee /tmp/install2.txt
+          grep -q '그대로 씀' /tmp/install2.txt
+
+      - name: simulated pump through the launcher
+        run: |
+          cd /tmp
+          ~/as50_tci/macos/run_bench_mac.command --sim --speed 20 --target 3 --no-stdin --minutes 1 < /dev/null 2>&1 | tail -6
+          cd ~/as50_tci/tci && ../venv/bin/python test_tci_engine.py | tail -1
