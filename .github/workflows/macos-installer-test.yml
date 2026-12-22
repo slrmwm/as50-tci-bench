@@ -9,9 +9,9 @@ defaults:
     shell: bash -eo pipefail {0}
 jobs:
   published:
-    # the exact command from the README, after the v0.8.0 release (no test overrides)
+    # the exact command from the README, after the v0.9.0 release (no test overrides)
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -20,11 +20,80 @@ jobs:
       - name: curl ... /main/macos/install.sh | bash
         run: |
           curl -fsSL https://raw.githubusercontent.com/slrmwm/as50-tci-bench/main/macos/install.sh | bash 2>&1 | tee /tmp/i.txt
-          grep -q 'AS50 TCI 0.8.0' /tmp/i.txt
+          grep -q 'AS50 TCI 0.9.0' /tmp/i.txt
           ls ~/Applications
+      - name: practice app, status screen, simulator page (F3)
+        run: |
           open "$HOME/Applications/AS50 TCI 연습.app"
-          for i in $(seq 1 60); do sleep 1; curl -s --max-time 2 http://127.0.0.1:8765/ | grep -q 'AS50 TCI Monitor' && break; done
-          curl -s http://127.0.0.1:8765/api/state | python3 -c "import json,sys; s=json.load(sys.stdin); print('status screen after', $i, 's; sim', s['meta']['sim'], 'version', s['meta']['version']); assert s['meta']['version']=='0.8.0'"
+          for i in $(seq 1 60); do sleep 1; curl -s --max-time 2 -o /tmp/s.html http://127.0.0.1:8765/ && grep -q 'AS50 TCI Monitor' /tmp/s.html && break; done
+          curl -fsS -o /tmp/st.json http://127.0.0.1:8765/api/state
+          python3 -c "import json; s=json.load(open('/tmp/st.json')); print('status screen after', $i, 's; sim', s['meta']['sim'], 'version', s['meta']['version']); assert s['meta']['version']=='0.9.0'"
+          curl -fsS -o /tmp/p.html http://127.0.0.1:8765/pkpd
+          grep -q 'PK/PD' /tmp/p.html
+          curl -fsS -o /tmp/meta.json http://127.0.0.1:8765/api/meta
+          python3 -c "import json; m=json.load(open('/tmp/meta.json')); print('api/meta keys', sorted(m)[:12])"
+      - name: tests with the installed Python
+        run: |
+          cd ~/as50_tci/tci
+          ../venv/bin/python --version
+          ../venv/bin/python test_tci_engine.py | tail -1
+          ../venv/bin/python test_pkpd.py | tail -12
+
+  published_linux:
+    # the README one-liner on Ubuntu (apt lists refreshed first: that is the runner image, not the installer)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: curl ... /main/linux/install.sh | bash
+        run: |
+          sudo apt-get update -qq
+          curl -fsSL https://raw.githubusercontent.com/slrmwm/as50-tci-bench/main/linux/install.sh | bash 2>&1 | tee /tmp/i.txt
+          grep -q 'AS50 TCI 0.9.0' /tmp/i.txt
+          ls ~/.local/share/applications
+          cat /etc/udev/rules.d/70-as50-tci-serial.rules
+      - name: tests, practice run, simulator page (F3)
+        run: |
+          cd ~/as50_tci/tci
+          PY=python3; python3 -c "import serial" 2>/dev/null || PY=../venv/bin/python
+          $PY --version
+          $PY test_tci_engine.py | tail -1
+          $PY test_pkpd.py | tail -12
+          $PY tci_as50.py --sim --speed 20 --yes --no-stdin --model propofol:eleveld --pd auto --target 3 --conc 10 > /tmp/sim.txt 2>&1 &
+          SIM=$!
+          for i in $(seq 1 30); do sleep 1; curl -s --max-time 2 -o /tmp/s.html http://127.0.0.1:8765/ && grep -q 'AS50 TCI Monitor' /tmp/s.html && break; done
+          curl -fsS -o /tmp/st.json http://127.0.0.1:8765/api/state
+          python3 -c "import json; s=json.load(open('/tmp/st.json')); print('version', s['meta']['version']); assert s['meta']['version']=='0.9.0'"
+          curl -fsS -o /tmp/p.html http://127.0.0.1:8765/pkpd
+          grep -q 'PK/PD' /tmp/p.html
+          kill $SIM || true
+          head -12 /tmp/sim.txt
+
+  published_windows:
+    # the README one-liner on Windows (cmd), then checks with the venv the installer made
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: README one-liner
+        shell: cmd
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor 3072; irm https://raw.githubusercontent.com/slrmwm/as50-tci-bench/main/windows/install.ps1 | iex"
+      - name: version, Start menu, tests
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"   # as windows/run_bench_windows.py sets for the program
+        run: |
+          $d = Join-Path $env:USERPROFILE 'as50_tci'
+          $py = Join-Path $d 'venv\Scripts\python.exe'
+          & $py --version
+          $v = & $py (Join-Path $d 'tci\tci_as50.py') --version
+          Write-Host $v
+          if ("$v" -notmatch 'AS50 TCI 0\.9\.0') { throw "version: $v" }
+          Get-ChildItem (Join-Path ([Environment]::GetFolderPath('Programs')) 'AS50 TCI') | ForEach-Object { $_.Name }
+          Set-Location (Join-Path $d 'tci')
+          & $py test_tci_engine.py | Select-Object -Last 1
+          if ($LASTEXITCODE -ne 0) { throw 'test_tci_engine failed' }
+          & $py test_pkpd.py
+          if ($LASTEXITCODE -ne 0) { throw 'test_pkpd failed' }
 
   mac:
     if: ${{ false }}   # passed on 98d70b6; only the idle test runs here
