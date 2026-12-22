@@ -21,6 +21,7 @@ Baxter Auto Syringe AS50 시린지 펌프를 Mac, Linux, Windows 노트북에서
 | <img src="docs/screenshots/02-pump-reset-banner.png" width="430"><br>**펌프 초기화**: 지난 세션의 TVI·속도·VTBI가 남은 펌프를 노란 띠로 알림 | <img src="docs/screenshots/07-time-window.png" width="430"><br>**시간 창 15/30/60분·전체**: ‹ › 버튼으로 지난 기록 보기, 「지금으로」 |
 | <img src="docs/screenshots/04-event-f11.png" width="430"><br>**이벤트 기록(F11)**: BIS, 이벤트 종류, 징후·약물·메모 | <img src="docs/screenshots/05-history-f12.png" width="430"><br>**기록 표(F12)**: 기록 순간의 BIS와 모델 Ce, 기록지 CSV |
 | <img src="docs/screenshots/06-drug-info-f2.png" width="430"><br>**약물 정보(F2)**: 환자·약물·모델·PK 파라미터·tPeak | <img src="docs/screenshots/08-add-pump-2.png" width="430"><br>**펌프 2 연결**: 실행 중에 두 번째 펌프를 붙임(물만 확인) |
+| <img src="docs/screenshots/10-pkpd-simulator.png" width="430"><br>**PK/PD 시뮬레이터(F3)**: 모델 A/B 비교, 예측 BIS, 주입 속도, Rate Solver. 계산 전용이라 펌프는 움직이지 않음 | <img src="docs/screenshots/11-predicted-bis.png" width="430"><br>**예측 BIS(F2의 PD Model)**: 농도 그래프 아래 BIS 그래프와 「BIS 예측 (모델)」 줄. 표시 전용 |
 
 ## Mac에 원클릭 설치
 
@@ -127,12 +128,15 @@ python3 test_idle_alarm.py
 | `tci/tci_engine.py` | stanpumpR TCI API v1 계산의 Python 이식 |
 | `tci/tci_pk.py` | 약물 모델 (Eleveld, Schnider, Marsh, Minto, Gepts, 레미마졸람) |
 | `tci/status.html` | 상태 화면 |
+| `tci/tci_pd.py` | 예측 BIS(PD): propofol Eleveld 2018, remimazolam Eleveld 2025 + CNS7054. 표시 전용 |
+| `tci/tci_pkpd.py`, `tci/pkpd.html` | PK/PD 시뮬레이터(F3): 가상 투여 곡선, 모델 비교, Rate Solver. 계산 전용 |
 | `tci/sim_as50.py` | 가상 AS50 |
-| `tci/test_*.py`, `tci/fixtures/` | stanpumpR 결과 대조, 대기 알람·무응답 시험 |
+| `tci/test_*.py`, `tci/fixtures/` | stanpumpR 결과 대조, 대기 알람·무응답 시험, PK/PD 모델·시뮬레이터 시험 |
 | `macos/` | Mac 설치기(`install.sh`), 실행기(`run_bench_mac.command`, 연습용 `run_sim_mac.command`), 아이콘, `uninstall.sh` |
 | `linux/` | Linux 설치기(`install.sh`), 실행기(`run_bench_linux.sh`), 아이콘, `uninstall.sh` |
 | `windows/` | Windows 설치기(`install.ps1`, 압축본용 `install.cmd`), 실행기(`run_bench_windows.py`), 아이콘, `uninstall.cmd` |
-| `docs/screenshots/` | 상태 화면 캡처(0.5.1, 가상 펌프) |
+| `docs/screenshots/` | 상태 화면 캡처(0.5.1, 가상 펌프. 10·11번은 시뮬레이터와 예측 BIS) |
+| `docs/pkpd-model-verification.md` | 추가한 PK/PD 모델 값의 논문 표·쪽 근거와 확인 수준 |
 
 자세한 사용법, 안전 장치, 실기 결과, 매뉴얼 쪽수 근거는 [`tci/README_TCI.md`](tci/README_TCI.md)에 있습니다.
 
@@ -142,6 +146,7 @@ python3 test_idle_alarm.py
 - **알고리즘:** [stanpumpR](https://github.com/StevenLShafer/stanpumpR) (MIT, © 2019-2026 Steven L. Shafer and contributors). `tci_engine.py`는 `R/tci.R`, `R/tci-api.R`의 이식입니다.
 - **검증 픽스처:** [FauxTCI](https://github.com/StevenLShafer/FauxTCI) (MIT, © 2026 Steven L. Shafer).
 - **UI/UX:** 상태 화면의 배치와 단축키 구조는 **아산펌프(Asan Pump) 2.1.5에서 차용**했습니다. 인터페이스를 참고했을 뿐 아산펌프의 코드·그림·설정 파일은 포함하지 않습니다.
+- **PK/PD 시뮬레이터:** 화면 구성과 Rate Solver는 같은 저자의 [TIVA PK Simulator v3.4](https://github.com/slrmwm/Anesthesia-PKPD-Common-drug)를 따랐고, 계산은 이 저장소의 Python 모델이 합니다. 모델 값의 근거는 [`docs/pkpd-model-verification.md`](docs/pkpd-model-verification.md).
 - **AS50 매뉴얼:** 통신 규약과 알람 처리는 Baxter AS50의 Programmer's·Operator's·Service Manual 쪽수를 근거로 적었습니다. 매뉴얼 원문은 Baxter의 저작물로 MIT 라이선스에 들어가지 않으므로 이 저장소에 싣지 않습니다. 쪽수만 인용합니다([NOTICE.md](NOTICE.md) 4절).
 - 자세한 내용과 라이선스 원문은 [NOTICE.md](NOTICE.md)에 있습니다. 영문판은 [README.en.md](README.en.md)와 [NOTICE.en.md](NOTICE.en.md)입니다.
 

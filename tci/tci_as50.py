@@ -41,10 +41,17 @@ What it does
   * One or two AS50s (--port2, --pumps 2 with --sim, or "+ pump 2" on the status
     screen while running), each with its own drug, model, syringe, target and log.
 
+  * Predicted BIS (optional, F2 "PD Model"): tci_pd.py draws a population model's typical
+    BIS for the delivered history (propofol: Eleveld 2018; remimazolam: Eleveld 2025 with its
+    metabolite). It is shown and logged only; it never enters the rate calculation.
+  * PK/PD simulator (F3, http://127.0.0.1:8765/pkpd): what-if curves for a dosing plan
+    (tci_pkpd.py via POST /api/simulate and /api/plan). Pure calculation: those two
+    endpoints never read or change a pump or the controller's state.
+
 Status screen http://127.0.0.1:8765/ (localhost only), laid out like a TCI
 workstation, with keys:
-  F2 drug information (patient covariates, drug, PK model and parameters,
-     syringe, Cp_max, Ce_awake, volume cap)     F4 switch pump 1/2
+  F2 drug information (patient covariates, drug, PK model and parameters, PD model,
+     syringe, Cp_max, Ce_awake, volume cap)     F3 PK/PD simulator     F4 switch pump 1/2
   F5 start / resume   F6 pause   F7 stop (target 0)   F8 reset (clear a fault,
      or start a new case when stopped)
   Ctrl+E effect-site target   Ctrl+P plasma target   Ctrl+S switch syringe
@@ -97,7 +104,9 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))      # as50.py lives one folder up
 
 import tci_engine as E                          # noqa: E402
+import tci_pd as PD                             # noqa: E402
 import tci_pk as P                              # noqa: E402
+import tci_pkpd as SIM                          # noqa: E402
 from as50 import (ALARM_FLAGS, TONE_FLAGS, AS50Error, AS50Reject, AS50Timeout,  # noqa: E402
                   decode_status, fmt_rate)
 
@@ -335,6 +344,8 @@ def normalize_config(cfg: dict, hard_max_volume: float, backend: str) -> dict:
     model = c.get("model")
     if model not in P.MODELS:
         raise ConfigError(f"PK model {model!r} 없음")
+    if model in P.SIM_ONLY_MODELS:
+        raise ConfigError(f"PK model {model}은 시뮬레이터(F3) 비교용입니다. 펌프에는 쓰지 않습니다")
     drug = P.MODELS[model][0]
     if c.get("drug") not in (None, drug):
         raise ConfigError(f"PK model {model}은 {c.get('drug')}용이 아닙니다")
@@ -366,6 +377,18 @@ def normalize_config(cfg: dict, hard_max_volume: float, backend: str) -> dict:
     else:
         c["custom"] = None
     c["tpeakAdjust"] = _num(c.get("tpeakAdjust"), "Tpeak_obs", 0.1, 30, allow_none=True)
+    # "opioids present" is a covariate of the paper-form remimazolam model only (tci_pk.OPIOID_MODELS)
+    c["opioids"] = bool(c.get("opioids")) and model in P.OPIOID_MODELS
+    # predicted BIS: display only, and only next to the PK model it was estimated with
+    pd = c.get("pd") or None
+    if pd in ("none", "None"):
+        pd = None
+    if pd is not None:
+        if pd not in PD.PD_MODELS or model not in PD.PD_MODELS[pd]["pk"]:
+            raise ConfigError(f"PD model {pd!r}은 PK model {model}과 함께 쓸 수 없습니다")
+        if c["custom"]:
+            raise ConfigError("PD model은 PK 파라미터를 직접 고친 설정에는 쓸 수 없습니다 (모델 자체 값일 때만)")
+    c["pd"] = pd
     if backend == "stanpumpr":
         api_key = P.API_DEFAULT_MODEL[drug]
         if model != api_key or c["custom"] or c["tpeakAdjust"]:
@@ -378,7 +401,8 @@ def build_K(cfg: dict) -> dict:
     """Configuration -> engine kinetics. A user-edited parameter set or a tPeak-adjusted ke0
     replaces the model's own values (build_kinetics from tci_pk, unchanged)."""
     p = cfg["patient"]
-    K = P.resolve_model(cfg["model"], p["weight"], p["height"], p["age"], p["sex"])
+    K = P.resolve_model(cfg["model"], p["weight"], p["height"], p["age"], p["sex"],
+                        opioids=bool(cfg.get("opioids")))
     custom, tp = cfg.get("custom"), cfg.get("tpeakAdjust")
     if not custom and not tp:
         K["edited"] = False
@@ -396,19 +420,35 @@ def build_K(cfg: dict) -> dict:
             raise ConfigError("ke0는 0보다 커야 합니다 (또는 ke0 adjust by tpeak)")
         K2 = P.build_kinetics(pk, ke0=src["ke0"])
         how = "user-edited parameters"
-    for k in ("drug", "group", "massUnits", "concentrationUnits"):
+    for k in ("drug", "group", "massUnits", "concentrationUnits", "opioids"):
         K2[k] = K[k]
     K2["key"] = K["key"]
+    K2["pkEdited"] = bool(custom)      # the six PK parameters are no longer the model's own
     K2["label"] = K["label"] + (" (사용자 파라미터)" if custom else "") + (f" (ke0 {K2['ke0']:.3f} from Tpeak {tp:g})" if tp else "")
     K2["reference"] = K["reference"] + f"; {how}"
     K2["edited"] = True
     return K2
 
 
+def build_PD(cfg: dict, K: dict):
+    """The predicted-BIS model of a configuration, or None. A tPeak-adjusted ke0 changes the TCI
+    effect site only, so the PD model (which has its own effect site) still applies; user-edited
+    PK parameters do not qualify (normalize_config refuses them)."""
+    if not cfg.get("pd"):
+        return None
+    base = K
+    if K.get("edited"):                # tPeak-adjusted: rebuild the model's own kinetics for the PD site
+        p = cfg["patient"]
+        base = P.resolve_model(cfg["model"], p["weight"], p["height"], p["age"], p["sex"],
+                               opioids=bool(cfg.get("opioids")))
+    return PD.build(cfg["pd"], base, cfg["patient"], opioids=bool(cfg.get("opioids")))
+
+
 def model_summary(K):
     pr = K["params"]
     return {"key": K["key"], "label": K["label"], "reference": K["reference"], "group": K["group"],
             "edited": K.get("edited", False), "tPeak": K["tPeak"], "ke0": K["ke0"],
+            "opioids": K.get("opioids", False),
             "params": {k: pr[k] for k in ("v1", "v2", "v3", "cl1", "cl2", "cl3", "k10", "k12", "k13",
                                            "k21", "k31", "ke0")}}
 
@@ -482,6 +522,7 @@ class Controller:
     def _derive(self, K):
         c = self.cfg
         self.K = K
+        self.PD = build_PD(c, K)          # predicted BIS (display and logs only), or None
         self.drug = c["drug"]
         self.mass, self.tunits = K["massUnits"], K["concentrationUnits"]
         self.infusate = {"concentration": c["conc"], "units": f"{self.mass}/mL"}
@@ -507,11 +548,13 @@ class Controller:
         self.csvf = open(base + ".csv", "w", newline="", encoding="utf-8")
         self.csvw = csv.writer(self.csvf)
         self.csvw.writerow(["time", "elapsed_s", "target", "site", "cp", "ce", "rate_mlh", "running",
-                            "tvi_ml", "model_ml", "phase", "flags", "fault", "state", "dose", "drug", "cmd_ml"])
+                            "tvi_ml", "model_ml", "phase", "flags", "fault", "state", "dose", "drug", "cmd_ml",
+                            "bis_pred"])
         self.jsonl = open(base + ".jsonl", "w", encoding="utf-8")
         self.log_path = base
         self.jsonl.write(json.dumps({"t": local_time(self.clock.now()), "version": __version__, "pump": self.index,
-                                     "config": self.cfg, "model": model_summary(self.K)}) + "\n")
+                                     "config": self.cfg, "model": model_summary(self.K),
+                                     "pd": PD.summary(self.PD)}) + "\n")
 
     # ---------------------------------------------------------- logging
     def say(self, msg, level="info"):
@@ -1340,8 +1383,11 @@ class Controller:
         rec = {"t": local_time(t), "elapsed": (t - self.t_start) if self.t_start else 0.0}
         rec.update({k: ev.get(k) for k in EVENT_FIELDS if ev.get(k) not in (None, "")})
         try:
-            S, _ = self.model_state(t)
+            S, H = self.model_state(t)
             rec.update(cp=round(sum(S["p"]), 4), ce=round(sum(S["e"]), 4), target=self.target, site=self.site)
+            pd = self.pd_predict(H)
+            if pd:
+                rec["bis_pred"] = round(pd["bis"], 1)
         except Exception:  # noqa: BLE001 - a record is still worth keeping without the model values
             pass
         with self.lock:
@@ -1349,6 +1395,8 @@ class Controller:
         parts = [str(rec.get(k)) for k in ("type", "sign", "drug", "amount", "unit", "text") if rec.get(k) is not None]
         if rec.get("bis") is not None:
             parts.append(f"BIS {rec['bis']:g}")
+        if rec.get("bis_pred") is not None:
+            parts.append(f"(predicted {rec['bis_pred']:g})")
         self.say("EVENT " + " ".join(parts))
         self.jsonl.write(json.dumps({"t": rec["t"], "record": rec}) + "\n")
         self.jsonl.flush()
@@ -1385,8 +1433,9 @@ class Controller:
         self.say(f"config: {self.K['label']}; {DRUG_NAMES[self.drug]} {cfg['conc']:g} {self.mass}/mL; "
                  f"patient {self.pt['weight']:g} kg {self.pt['height']:g} cm {self.pt['age']:g} y {self.pt['sex']}; "
                  f"site {self.site}; cap {self.max_volume:g} mL")
+        self.say_pd()
         self.jsonl.write(json.dumps({"t": local_time(self.clock.now()), "config": self.cfg,
-                                     "model": model_summary(self.K)}) + "\n")
+                                     "model": model_summary(self.K), "pd": PD.summary(self.PD)}) + "\n")
         self.jsonl.flush()
         return True, "설정 적용"
 
@@ -1439,16 +1488,34 @@ class Controller:
         H = E.build_history(self._history_view(t), t, self.mass, self.pt["weight"], self.infusate, [])
         return E.states_from_history(H, self.K), H
 
+    def say_pd(self):
+        if self.PD:
+            self.say(f"PD (표시 전용): {self.PD['label']}; BIS ke0 {self.PD['ke0']:.3f}/min, Ce50 {self.PD['ce50']:.3g}, "
+                     f"delay {self.PD['lagS']:.0f} s")
+
+    def pd_predict(self, H):
+        """Predicted BIS for the delivered history (tci_pd), or None. Never raises: this is a
+        display value and must not disturb the control loop or a record."""
+        if not self.PD:
+            return None
+        try:
+            r = PD.predict(self.PD, H)
+            return r if math.isfinite(r["bis"]) else None
+        except Exception:  # noqa: BLE001
+            return None
+
     def snapshot(self, full=True):
         t = self.clock.now()
         if self.t_start is None:
             return {"index": self.index, "name": self.name, "ready": False, "port": self.port_label,
                     "setupError": self.setup_error,
-                    "cfg": self.cfg, "model": model_summary(self.K), "drug": self.drug, "units": self.tunits,
+                    "cfg": self.cfg, "model": model_summary(self.K), "pd": PD.summary(self.PD),
+                    "drug": self.drug, "units": self.tunits,
                     "massUnits": self.mass, "state": "connecting", "log": list(self.logbuf[-60:])}
         S, H = self.model_state(t)
         lr = self.last_resp or {}
         cp, ce = sum(S["p"]), sum(S["e"])
+        pdv = self.pd_predict(H)
         model_ml = self.model_ml(t)
         dose = H["delivered"]                                  # base mass (mg or mcg)
         w = self.pt["weight"]
@@ -1485,6 +1552,9 @@ class Controller:
             "time": E.format_time(t), "session": self.session, "state": self.state(),
             "elapsed": t - self.t_start, "sinceStart": (t - self.t_first) if self.t_first else 0.0,
             "cfg": self.cfg, "model": model_summary(self.K),
+            "pd": PD.summary(self.PD),
+            "bisPred": None if not pdv else pdv["bis"], "cePd": None if not pdv else pdv["ce"],
+            "caMet": None if not pdv else pdv["ca"],
             "drug": self.drug, "drugName": DRUG_NAMES[self.drug], "units": self.tunits, "massUnits": self.mass,
             "patient": self.pt, "infusate": self.infusate, "target": self.target, "site": self.site,
             "presetTarget": self.cfg.get("target"), "upper": self.upper, "fault": self.fault,
@@ -1531,7 +1601,9 @@ class Controller:
         el = t - self.t_start
         mml = self.model_ml(t)
         phase = ((self.last_resp or {}).get("controller") or {}).get("phase", "")
-        row = [round(el, 1), self.target, cp, ce, self.cmd_rate, self.tvi, mml]
+        pdv = self.pd_predict(H)
+        bis_pred = None if not pdv else round(pdv["bis"], 1)
+        row = [round(el, 1), self.target, cp, ce, self.cmd_rate, self.tvi, mml, bis_pred]
         with self.lock:
             self.series.append(row)
             if len(self.series) > 7200:               # keep the whole case: older half at half density
@@ -1539,7 +1611,8 @@ class Controller:
         self.csvw.writerow([local_time(t, " ")[:23], f"{el:.1f}", self.target, self.site, f"{cp:.5g}", f"{ce:.5g}",
                             self.cmd_rate, int(self.running), self.tvi, f"{mml:.3f}",
                             phase, "|".join(sorted(self.flags)), self.fault or "", self.state(),
-                            f"{H['delivered']:.4g}", self.drug, f"{self.commanded_ml(t):.3f}"])
+                            f"{H['delivered']:.4g}", self.drug, f"{self.commanded_ml(t):.3f}",
+                            "" if bis_pred is None else f"{bis_pred:.1f}"])
         self.csvf.flush()
         return cp, ce, phase, mml
 
@@ -1700,14 +1773,21 @@ class StatusServer(ThreadingHTTPServer):
 
 def make_handler(app, token: str):
     page = open(os.path.join(HERE, "status.html"), encoding="utf-8").read().replace("__TOKEN__", token)
+    sim_page = open(os.path.join(HERE, "pkpd.html"), encoding="utf-8").read().replace("__TOKEN__", token)
     ctls, a, con = app["ctls"], app["args"], app["console"]
     add_pump, remove_pump = app["add_pump"], app["remove_pump"]
 
     def meta():
-        models = [{"key": k, "drug": v[0], "group": v[2], "label": v[3]} for k, v in P.MODELS.items()]
+        models = [{"key": k, "drug": v[0], "group": v[2], "label": v[3], "simOnly": k in P.SIM_ONLY_MODELS,
+                   "opioids": k in P.OPIOID_MODELS, "pd": PD.pairs(k)} for k, v in P.MODELS.items()]
+        pd_models = [{"key": k, "drug": v["drug"], "label": v["label"], "reference": v["reference"], "pk": list(v["pk"])}
+                     for k, v in PD.PD_MODELS.items()]
         return {"banner": BANNER, "version": __version__, "sim": bool(a.sim), "speed": a.speed, "backend": a.backend,
                 "interval": a.interval, "latency": a.latency, "nPumps": len(ctls), "maxPumps": MAX_PUMPS, "active": con.active,
-                "models": models, "drugs": DRUG_NAMES,
+                "models": models, "pdModels": pd_models, "drugs": DRUG_NAMES, "maxRate": a.max_rate,
+                "lower": {d: P.DRUG_LIBRARY[d]["lower"] for d in DRUG_NAMES},
+                "typical": {d: P.DRUG_LIBRARY[d]["typical"] for d in DRUG_NAMES},
+                "bolusMax": SIM.BOLUS_MAX, "simMaxMinutes": SIM.MAX_MINUTES,
                 "units": {d: P.base_units(d)[1] for d in DRUG_NAMES},
                 "massUnits": {d: P.base_units(d)[0] for d in DRUG_NAMES},
                 "upper": {d: P.DRUG_LIBRARY[d]["upper"] for d in DRUG_NAMES},
@@ -1738,6 +1818,10 @@ def make_handler(app, token: str):
             q = urllib.parse.parse_qs(u.query)
             if u.path in ("/", "/index.html"):
                 self._send(200, page, "text/html")
+            elif u.path in ("/pkpd", "/pkpd.html"):       # PK/PD simulator (F3): a separate, read-only page
+                self._send(200, sim_page, "text/html")
+            elif u.path == "/api/meta":                  # models and limits for the simulator page; no pump state
+                self._json(200, meta())
             elif u.path == "/api/state":
                 self._json(200, {"meta": meta(), "pumps": [c.snapshot(full=True) for c in ctls]})
             elif u.path == "/api/events.csv":           # F11 record sheet, one row per record
@@ -1750,7 +1834,7 @@ def make_handler(app, token: str):
                 buf = io.StringIO()
                 w = csv.writer(buf)
                 cols = ["time", "elapsed_min", "type", "bis", "sign", "drug", "amount", "unit", "text",
-                        "cp", "ce", "target", "site"]
+                        "cp", "ce", "target", "site", "bis_pred"]
                 w.writerow(cols)
                 with c.lock:
                     evs = list(c.events)
@@ -1791,6 +1875,22 @@ def make_handler(app, token: str):
                 ok, msg = add_pump(str(body.get("port") or ""))
                 self._json(200 if ok else 409, {"ok": ok, "msg": msg})
                 return
+            if path in ("/api/simulate", "/api/plan"):
+                # PK/PD simulator: pure functions of the request (tci_pkpd). They are answered here,
+                # before any pump is looked up, and are given no controller, device or lock.
+                try:
+                    if path == "/api/simulate":
+                        out = SIM.simulate(body, max_rate_ml_h=a.max_rate, rate_floor=as50_floor)
+                    else:
+                        out = SIM.solve(body, max_rate_ml_h=a.max_rate)
+                except SIM.SimError as e:
+                    self._json(400, {"ok": False, "msg": str(e)})
+                    return
+                except (KeyError, TypeError, ValueError, AttributeError, ZeroDivisionError, OverflowError) as e:
+                    self._json(400, {"ok": False, "msg": f"입력 오류: {e}"})
+                    return
+                self._json(200, out)
+                return
             try:
                 idx = int(body.get("pump", con.active + 1)) - 1
                 c = ctls[idx]
@@ -1800,7 +1900,8 @@ def make_handler(app, token: str):
             try:
                 if path == "/api/preview":
                     cfg = normalize_config(body["cfg"], a.max_volume, "local")
-                    self._json(200, {"ok": True, "model": model_summary(build_K(cfg))})
+                    K = build_K(cfg)
+                    self._json(200, {"ok": True, "model": model_summary(K), "pd": PD.summary(build_PD(cfg, K))})
                     return
                 if path == "/api/active":
                     con.active = idx
@@ -1827,6 +1928,7 @@ def make_handler(app, token: str):
                 elif path == "/api/config":
                     cfg = normalize_config(body["cfg"], c.hard_max_volume, a.backend)
                     K = build_K(cfg)
+                    build_PD(cfg, K)                    # refuse a PD model that cannot be built, before applying
                     ok, msg = c.request("config", cfg, K)
                 elif path == "/api/syringe":
                     ok, msg = c.request("syringe", str(body["syringe"]), float(body["conc"]), _f(body.get("volPresent")))
@@ -1859,8 +1961,14 @@ def main():
     g.add_argument("--sim", action="store_true", help="simulated pump (no hardware)")
     ap.add_argument("--port2", help="serial device of a second AS50 (pump 2)")
     ap.add_argument("--pumps", type=int, default=1, choices=[1, 2], help="with --sim: number of simulated pumps")
-    ap.add_argument("--model", default="propofol:eleveld", choices=list(P.MODELS))
-    ap.add_argument("--model2", default="remifentanil:minto", choices=list(P.MODELS), help="pump 2 model")
+    pump_models = [k for k in P.MODELS if k not in P.SIM_ONLY_MODELS]
+    ap.add_argument("--model", default="propofol:eleveld", choices=pump_models)
+    ap.add_argument("--model2", default="remifentanil:minto", choices=pump_models, help="pump 2 model")
+    ap.add_argument("--pd", default="none", choices=["none", "auto"] + list(PD.PD_MODELS),
+                    help="predicted BIS next to Cp/Ce, display and logs only (auto: the model's own PD "
+                         "model when it has one; also F2 'PD Model')")
+    ap.add_argument("--opioids", action="store_true",
+                    help="remimazolam:eleveld-paper only: opioids present (CL x exp(-0.139340), Eleveld 2025)")
     ap.add_argument("--target", type=float, help="starting target (drug units): starts TCI at once; "
                                                  "omit to set it on the status screen and press F5")
     ap.add_argument("--site", default="effect", choices=["effect", "plasma"])
@@ -1913,6 +2021,11 @@ def main():
     if a.speed != 1.0 and not (a.sim and a.backend == "local"):
         ap.error("--speed is only for --sim with --backend local")
     a.n_pumps = (a.pumps if a.sim else (2 if a.port2 else 1))
+    used = [a.model, a.model2][:a.n_pumps]
+    if a.pd not in ("none", "auto") and not any(a.pd in PD.pairs(m) for m in used):
+        ap.error(f"--pd {a.pd} belongs to {', '.join(PD.PD_MODELS[a.pd]['pk'])}, not to {', '.join(used)}")
+    if a.opioids and not any(m in P.OPIOID_MODELS for m in used):
+        ap.error(f"--opioids has a term only in {', '.join(sorted(P.OPIOID_MODELS))}")
 
     def cfg_for(model, conc):
         drug = P.MODELS[model][0]
@@ -1921,7 +2034,9 @@ def main():
                 "model": model, "drug": drug, "site": a.site, "target": a.target,
                 "cpMax": a.cp_max, "ceAwake": a.ce_awake if a.ce_awake is not None else DEFAULT_CE_AWAKE[drug],
                 "conc": conc if conc is not None else DEFAULT_CONC[drug], "volPresent": a.syringe_ml,
-                "maxVolume": a.max_volume, "syringe": a.syringe, "custom": None, "tpeakAdjust": None}
+                "maxVolume": a.max_volume, "syringe": a.syringe, "custom": None, "tpeakAdjust": None,
+                "opioids": a.opioids and model in P.OPIOID_MODELS,
+                "pd": (a.pd if a.pd in PD.pairs(model) else None) if a.pd != "auto" else (PD.pairs(model) or [None])[0]}
 
     print("=" * 78 + f"\n  {BANNER}   (AS50 TCI v{__version__})\n" + "=" * 78, flush=True)
     clock_note = f"log times are local time ({TZ_LABEL})"
@@ -1967,6 +2082,7 @@ def main():
     def intro(c):
         c.say(f"clock: {clock_note}")
         c.say(f"model {c.K['label']}: {c.K['reference']}")
+        c.say_pd()
         c.say(f"patient {a.weight:g} kg {a.height:g} cm {a.age:g} y {a.sex}; syringe {c.infusate['concentration']:g} "
               f"{c.mass}/mL; backend {a.backend}; interval {a.interval:g} s latency {a.latency:g} s; "
               f"cap {c.max_volume:g} mL")

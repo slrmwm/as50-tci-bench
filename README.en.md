@@ -21,6 +21,7 @@ The screenshots were taken from the simulator (`--sim --speed 20`) in a 1440×90
 | <img src="docs/screenshots/02-pump-reset-banner.png" width="430"><br>**Pump reset**: a pump still holding TVI, rate and VTBI from an earlier session shows a banner | <img src="docs/screenshots/07-time-window.png" width="430"><br>**Time window 15 / 30 / 60 min or whole case**: ‹ › to look back, "back to now" |
 | <img src="docs/screenshots/04-event-f11.png" width="430"><br>**Event record (F11)**: BIS, event, signs, drug, amount, note | <img src="docs/screenshots/05-history-f12.png" width="430"><br>**Record table (F12)**: BIS and model Ce at each record, record-sheet CSV |
 | <img src="docs/screenshots/06-drug-info-f2.png" width="430"><br>**Drug information (F2)**: patient, drug, model, PK parameters, tPeak | <img src="docs/screenshots/08-add-pump-2.png" width="430"><br>**Add pump 2** while running (water check) |
+| <img src="docs/screenshots/10-pkpd-simulator.png" width="430"><br>**PK/PD simulator (F3)**: model A/B overlay, predicted BIS, infusion rate, Rate Solver. Calculation only; it never moves the pump | <img src="docs/screenshots/11-predicted-bis.png" width="430"><br>**Predicted BIS (PD Model in F2)**: a BIS strip under the concentration graph and a "BIS 예측 (모델)" line. Display only |
 
 ## One-click install on a Mac
 
@@ -124,12 +125,15 @@ python3 test_idle_alarm.py
 | `tci/tci_engine.py` | Python port of the stanpumpR TCI API v1 calculation |
 | `tci/tci_pk.py` | Drug models (Eleveld, Schnider, Marsh, Minto, Gepts, remimazolam) |
 | `tci/status.html` | Status screen |
+| `tci/tci_pd.py` | Predicted BIS (PD): propofol Eleveld 2018, remimazolam Eleveld 2025 with CNS7054. Display only |
+| `tci/tci_pkpd.py`, `tci/pkpd.html` | PK/PD simulator (F3): what-if dosing curves, model comparison, Rate Solver. Calculation only |
 | `tci/sim_as50.py` | Simulated AS50 |
 | `macos/` | Mac installer (`install.sh`), launchers (`run_bench_mac.command`, `run_sim_mac.command` for practice), icon, `uninstall.sh` |
 | `linux/` | Linux installer (`install.sh`), launcher (`run_bench_linux.sh`), icon, `uninstall.sh` |
 | `windows/` | Windows installer (`install.ps1`, `install.cmd` for an unpacked release), launcher (`run_bench_windows.py`), icon, `uninstall.cmd` |
-| `tci/test_*.py`, `tci/fixtures/` | Checks against stanpumpR results; idle-alarm and no-reply tests |
-| `docs/screenshots/` | Status-screen captures (0.5.1, simulated pump) |
+| `tci/test_*.py`, `tci/fixtures/` | Checks against stanpumpR results; idle-alarm and no-reply tests; PK/PD model and simulator tests |
+| `docs/screenshots/` | Status-screen captures (0.5.1, simulated pump; 10 and 11 show the simulator and predicted BIS) |
+| `docs/pkpd-model-verification.md` | Where each added PK/PD value comes from (table, page) and how far it was checked (Korean) |
 
 Manual page numbers are cited in the code and documents. The AS50 manuals themselves are Baxter's copyright and are not included in this repository.
 
@@ -139,6 +143,7 @@ Manual page numbers are cited in the code and documents. The AS50 manuals themse
 - **Algorithm:** [stanpumpR](https://github.com/StevenLShafer/stanpumpR) (MIT, © 2019–2026 Steven L. Shafer and contributors). `tci/tci_engine.py` ports `R/tci.R` and `R/tci-api.R`.
 - **Validation fixtures:** [FauxTCI](https://github.com/StevenLShafer/FauxTCI) (MIT, © 2026 Steven L. Shafer).
 - **UI / UX:** the status-screen layout and shortcut structure borrow from **Asan Pump 2.1.5**. No Asan Pump code, images or settings files are included; the screen was redrawn in HTML.
+- **PK/PD simulator:** the layout and the Rate Solver follow the same author's [TIVA PK Simulator v3.4](https://github.com/slrmwm/Anesthesia-PKPD-Common-drug); every curve is calculated by this repository's Python models. Sources of the model values: [`docs/pkpd-model-verification.md`](docs/pkpd-model-verification.md).
 - **AS50 manuals:** Baxter Healthcare Corporation's copyright, not covered by MIT. Not included; page numbers are cited only.
 - Full notices and license texts: [NOTICE.en.md](NOTICE.en.md) (English) and [NOTICE.md](NOTICE.md) (Korean).
 

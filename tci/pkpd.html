@@ -1,0 +1,642 @@
+<!doctype html>
+<!-- AS50 TCI: PK/PD simulator (F3). A separate, read-only page: it draws what-if curves for a dosing
+     plan and cannot reach a pump. Every number comes from the Python models through POST /api/simulate
+     and /api/plan (tci_pkpd.py); this page does no pharmacokinetics of its own.
+     Layout (drug tabs, dosing modes, model A/B overlay, BIS panel, Rate Solver, Combined view) after the
+     author's own "TIVA PK Simulator v3.4" (github.com/slrmwm/Anesthesia-PKPD-Common-drug); design tokens
+     and chart conventions from status.html. System fonts only, no outside requests (../NOTICE.md). -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AS50 TCI · PK/PD 시뮬레이터</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", "Malgun Gothic", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --r-sm: 6px; --r-md: 8px; --r-lg: 12px;
+  --bg: #f1f5f9; --panel: #ffffff; --panel-2: #f8fafc; --press: #e2e8f0;
+  --ink: #0f172a; --ink-2: #334155; --muted: #475569; --line: #cbd5e1; --grid: #e2e8f0; --chart: #ffffff;
+  --accent: #0e7490; --on-accent: #ffffff; --accent-soft: #ecfeff; --ring: #0e7490;
+  --cp: #2563eb; --ce: #dc2626; --tgt: #0f172a; --rate: #059669; --bis: #0e7490; --band: rgba(15, 23, 42, .07);
+  --warn-bg: #fef3c7; --warn-ink: #92400e; --warn-line: #d97706;
+  --bad-bg: #fee2e2; --bad-ink: #991b1b; --bad-line: #dc2626; --danger: #b91c1c;
+  --sim: #4338ca; --sim-soft: #eef2ff;
+  --shadow: 0 1px 2px rgba(15, 23, 42, .06);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b1220; --panel: #161f30; --panel-2: #1e293b; --press: #2a3650;
+    --ink: #f1f5f9; --ink-2: #cbd5e1; --muted: #94a3b8; --line: #334155; --grid: #253145; --chart: #111a2a;
+    --accent: #22d3ee; --on-accent: #0f172a; --accent-soft: #0c2a33; --ring: #22d3ee;
+    --cp: #60a5fa; --ce: #f87171; --tgt: #e2e8f0; --rate: #34d399; --bis: #22d3ee; --band: rgba(226, 232, 240, .09);
+    --warn-bg: #422006; --warn-ink: #fcd34d; --warn-line: #b45309;
+    --bad-bg: #450a0a; --bad-ink: #fca5a5; --bad-line: #ef4444; --danger: #b91c1c;
+    --sim: #a5b4fc; --sim-soft: #1e1b4b;
+    --shadow: 0 0 0 transparent;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 var(--font-sans); -webkit-font-smoothing: antialiased; }
+button, [role=button], summary { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.banner { background: var(--danger); color: #fff; text-align: center; font-weight: 750; letter-spacing: .06em; padding: 5px 12px; font-size: 13px; }
+/* This page must not be mistaken for the pump screen: its own indigo strip says what it is. */
+.simbar { background: var(--sim-soft); color: var(--sim); border-bottom: 2px solid var(--sim); display: flex; gap: 12px; align-items: center; padding: 8px 14px; flex-wrap: wrap; }
+.simbar b { font-size: 17px; font-weight: 750; letter-spacing: -.01em; }
+.simbar .chip { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--sim); font-size: 12.5px; font-weight: 650; }
+.simbar .sp { flex: 1; }
+.simbar a { color: var(--sim); font-weight: 650; text-decoration: none; border: 1px solid var(--sim); border-radius: var(--r-sm); padding: 4px 10px; min-height: 32px; display: inline-flex; align-items: center; }
+.simbar a:hover { background: var(--panel); }
+.disc { color: var(--ink-2); font-size: 12.5px; padding: 6px 14px; background: var(--panel-2); border-bottom: 1px solid var(--line); }
+/* shared filters: one row above everything they scope */
+.filters { display: flex; gap: 8px 16px; align-items: end; padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.filters label, .ctl label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); font-weight: 600; }
+input, select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 6px 8px; min-height: 34px; font-variant-numeric: tabular-nums; }
+input[type=number] { width: 92px; }
+input[type=checkbox] { min-height: 0; width: 16px; height: 16px; accent-color: var(--accent); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; background: var(--panel); }
+.seg button { border: 0; background: transparent; color: var(--ink-2); font: inherit; padding: 6px 10px; min-height: 34px; border-right: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.seg button:last-child { border-right: 0; }
+.seg button.on { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.tabs { display: flex; gap: 4px; padding: 10px 14px 0; flex-wrap: wrap; border-bottom: 1px solid var(--line); background: var(--bg); }
+.tabs button { border: 1px solid var(--line); border-bottom: 0; background: var(--panel-2); color: var(--ink-2); font: inherit; font-weight: 650; padding: 8px 16px; min-height: 40px; border-radius: var(--r-md) var(--r-md) 0 0; }
+.tabs button.on { background: var(--panel); color: var(--ink); box-shadow: inset 0 3px 0 var(--accent); }
+main { padding: 12px 14px 28px; }
+.grid { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 12px; align-items: start; }
+@media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; box-shadow: var(--shadow); }
+.card h3 { margin: 0 0 8px; font-size: 13px; color: var(--ink-2); font-weight: 700; letter-spacing: .01em; }
+.ctl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
+.ctl .wide { grid-column: 1 / -1; }
+.ctl input[type=number], .ctl select { width: 100%; }
+.ctl .chk { flex-direction: row; align-items: center; gap: 6px; color: var(--ink-2); font-size: 13px; }
+.stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+.note { background: var(--warn-bg); color: var(--warn-ink); border: 1px solid var(--warn-line); border-radius: var(--r-sm); padding: 6px 10px; font-size: 12.5px; }
+.err { background: var(--bad-bg); color: var(--bad-ink); border: 1px solid var(--bad-line); border-radius: var(--r-sm); padding: 6px 10px; font-size: 13px; font-weight: 600; }
+.lg { display: flex; gap: 4px 14px; font-size: 12.5px; color: var(--ink-2); padding: 0 2px 6px; flex-wrap: wrap; align-items: center; }
+.lg > span { display: inline-flex; align-items: center; gap: 6px; }
+.lg .u { color: var(--muted); margin-left: auto; }
+.sw { display: inline-block; width: 22px; height: 0; border-top: 2.5px solid var(--c, var(--ink)); }
+.sw.dash { border-top-style: dashed; }
+.sw.box { height: 10px; border: 0; background: var(--band); outline: 1px solid var(--line); }
+.cv { position: relative; }
+.cv canvas { display: block; width: 100%; height: 100%; }
+.cv.conc { height: 300px; } .cv.strip { height: 150px; } .cv.small { height: 190px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; }
+.tile { background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 7px 9px; }
+.tile .k { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+.tile .v { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.tile .s { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+th, td { border-bottom: 1px solid var(--grid); padding: 4px 8px; text-align: right; }
+th { color: var(--muted); font-weight: 650; background: var(--panel-2); position: sticky; top: 0; }
+th:first-child, td:first-child { text-align: left; }
+details > summary { font-size: 13px; font-weight: 650; color: var(--ink-2); padding: 2px 0; }
+.btn { border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); font: inherit; font-weight: 650; padding: 7px 12px; min-height: 36px; border-radius: var(--r-sm); }
+.btn.pri { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.sm { padding: 3px 8px; min-height: 28px; font-weight: 600; }
+.rows { display: flex; flex-direction: column; gap: 6px; }
+.rows .r { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; align-items: center; }
+.rows .r input { width: 100%; }
+.ref { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.pgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px 8px; font-variant-numeric: tabular-nums; }
+.pgrid > div { display: flex; flex-direction: column; background: var(--panel-2); border: 1px solid var(--grid); border-radius: var(--r-sm); padding: 3px 6px; }
+.pgrid .k { font-size: 11px; color: var(--muted); } .pgrid b { font-size: 13.5px; }
+.multi { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; }
+.muted { color: var(--muted); }
+[hidden] { display: none !important; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="banner">BENCH / WATER ONLY — 환자 연결 금지 · NOT FOR PATIENT USE</div>
+<div class="simbar"><b>PK/PD 시뮬레이터</b><span class="chip">계산 전용 · 펌프를 움직이지 않습니다</span><span class="chip" id="ver"></span><span class="sp"></span><a href="/" id="back">← 펌프 화면</a></div>
+<div class="disc">교육·참고용 가상 곡선입니다. 집단 약동학·약력학 모델의 전형적 예측값이며 개인의 실제 농도나 BIS가 아닙니다. 임상 판단이나 투약 결정에 쓰지 마십시오. 모든 계산은 이 프로그램의 Python 모델(tci_pk · tci_pd)이 합니다.</div>
+
+<div class="filters" id="filters">
+  <label>Age (years)<input type="number" id="f_age" min="0" max="120" step="1"></label>
+  <label>Sex<select id="f_sex"><option value="male">Male</option><option value="female">Female</option></select></label>
+  <label>Weight (kg)<input type="number" id="f_weight" min="1" max="300" step="1"></label>
+  <label>Height (cm)<input type="number" id="f_height" min="30" max="250" step="1"></label>
+  <label>표시 시간<span class="seg" id="f_range" role="group" aria-label="표시 시간"></span></label>
+  <span class="hint" id="f_hint"></span>
+</div>
+<div class="tabs" id="tabs" role="tablist"></div>
+<main id="main"></main>
+
+<script>
+"use strict";
+const TOKEN = "__TOKEN__";
+const $ = (id) => document.getElementById(id);
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmt = (x, d = 2) => (x === null || x === undefined || !isFinite(x)) ? "–" : Number(x).toFixed(d);
+const sig = (x, n = 3) => (x === null || x === undefined || !isFinite(x)) ? "–" : String(+Number(x).toPrecision(n));
+function el(tag, attrs, ...kids) {          // DOM builder: text always goes in as text, never as markup
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") e.className = v; else if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "style") e.style.cssText = v; else if (v === true) e.setAttribute(k, "");
+    else e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) e.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return e;
+}
+
+const fill = (node, ...kids) => node.replaceChildren(...kids.flat().filter(k => k !== null && k !== undefined && k !== false));
+
+// ------------------------------------------------------------------ state
+const DRUGS = ["propofol", "remifentanil", "remimazolam", "sufentanil"];
+const RANGES = [15, 30, 60, 120, 240, 360, 720];
+const DEFAULTS = {           // starting dosing of each tab (what-if values, editable)
+  propofol: {rate: 6, rateUnits: "mg/kg/hr", bolus: 1.5, bolusUnits: "mg/kg"},
+  remifentanil: {rate: 0.1, rateUnits: "mcg/kg/min", bolus: 0.5, bolusUnits: "mcg/kg"},
+  remimazolam: {rate: 1, rateUnits: "mg/kg/hr", bolus: 0.1, bolusUnits: "mg/kg"},
+  sufentanil: {rate: 0.3, rateUnits: "mcg/kg/hr", bolus: 0.2, bolusUnits: "mcg/kg"},
+};
+const MODES = [["continuous", "연속 주입"], ["bolus", "Bolus"], ["bolusinf", "Bolus + 주입"], ["steps", "속도 변경"], ["tci", "TCI 목표"]];
+let META = null;
+const S = {tab: "propofol", minutes: 60, patient: {age: 40, sex: "male", weight: 70, height: 170}, drugs: {}, results: {}, errors: {}, hover: {},
+           solver: {drug: "propofol", basis: "ce", target: null, kind: "loading", at: 30, css: true, fixedBolus: 0, tHold: 60, preset: "std", schedBolus: 0, result: null, error: null}};
+const massOf = (d) => META.massUnits[d];
+const rateUnitsOf = (d) => massOf(d) === "mg" ? ["mL/hr", "mg/kg/hr", "mg/hr"] : ["mL/hr", "mcg/kg/min", "mcg/kg/hr", "mcg/min"];
+const bolusUnitsOf = (d) => [massOf(d) + "/kg", massOf(d), "mL"];
+function initDrug(d) {
+  const models = META.models.filter(m => m.drug === d);
+  const def = DEFAULTS[d];
+  S.drugs[d] = {model: models[0].key, compare: "", opioids: false, conc: META.defaultConc[d], mode: "bolusinf",
+    rate: def.rate, rateUnits: def.rateUnits, bolus: def.bolus, bolusUnits: def.bolusUnits, bolusByPump: true, bolusRate: META.maxRate,
+    steps: [{t: 0, rate: def.rate}, {t: 30, rate: +(def.rate * 0.7).toPrecision(2)}], stop: null,
+    site: "effect", targets: [{t: 0, value: META.typical[d]}], bandLo: META.lower[d], bandHi: META.upper[d], combined: d !== "sufentanil"};
+}
+
+// ------------------------------------------------------------------ server
+async function post(path, body) {
+  try {
+    const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-TCI-Token": TOKEN}, body: JSON.stringify(body)});
+    return await r.json().catch(() => ({ok: false, msg: "응답을 읽을 수 없습니다 (" + r.status + ")"}));
+  } catch (e) { return {ok: false, msg: "프로그램과 연결이 끊겼습니다. tci_as50.py가 실행 중인지 확인하십시오."}; }
+}
+function buildReq(d) {
+  const st = S.drugs[d];
+  const req = {patient: S.patient, model: st.model, compare: st.compare || null, opioids: st.opioids, conc: st.conc, minutes: S.minutes};
+  if (st.mode === "tci") { req.mode = "tci"; req.tci = {site: st.site, targets: st.targets}; return req; }
+  req.mode = "manual";
+  if (st.mode !== "continuous" && st.bolus > 0) req.bolus = {amount: st.bolus, units: st.bolusUnits, rateMlH: st.bolusByPump ? st.bolusRate : null};
+  if (st.mode === "continuous" || st.mode === "bolusinf") req.steps = [{t: 0, rate: st.rate, units: st.rateUnits}];
+  else if (st.mode === "steps") req.steps = st.steps.map(x => ({t: x.t, rate: x.rate, units: st.rateUnits}));
+  if (st.stop !== null && st.stop !== "" && st.mode !== "bolus") req.stop = st.stop;
+  return req;
+}
+const pending = {};
+function simulate(d, now) {                   // debounced: one request per drug after typing stops
+  clearTimeout(pending[d]);
+  pending[d] = setTimeout(async () => {
+    const j = await post("/api/simulate", buildReq(d));
+    if (j.ok) { S.results[d] = j; delete S.errors[d]; } else S.errors[d] = j.msg || "계산 실패";
+    if (S.tab === d) renderResult(d);
+    if (S.tab === "combined") renderCombined();
+  }, now ? 0 : 160);
+}
+const simulateAll = () => DRUGS.forEach(d => simulate(d, true));
+
+// ------------------------------------------------------------------ chart
+function niceStep(raw) { if (!(raw > 0)) return 1; const p = Math.pow(10, Math.floor(Math.log10(raw))); const f = raw / p; return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p; }
+function valAt(s, t) {
+  const pts = s.pts, n = pts.length;
+  if (!n || t < pts[0][0] || t > pts[n - 1][0]) return null;
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (pts[mid][0] <= t) lo = mid; else hi = mid; }
+  const a = pts[lo], b = pts[hi];
+  if (s.step) return t >= b[0] ? b[1] : a[1];
+  return b[0] === a[0] ? b[1] : a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0]);
+}
+// series: {pts: [[min, y]], color, width, dash, step, name, label (end label)}
+// opt: {xmax, ymax (fixed), band: {lo, hi}, hover, unit, dec}
+function chart(cv, series, opt) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = css("--chart"); g.fillRect(0, 0, w, h);
+  const L = 46, R = 44, T = 8, B = 22;
+  const F = (px, wt) => `${wt || 500} ${px}px ${css("--font-sans") || "sans-serif"}`;
+  const xmin = 0, xmax = opt.xmax;
+  let ymax = 0;
+  for (const s of series) for (const p of s.pts) if (isFinite(p[1])) ymax = Math.max(ymax, p[1]);
+  if (opt.band && opt.band.hi > 0) ymax = Math.max(ymax, opt.band.hi);
+  ymax = opt.ymax || (ymax <= 0 ? 1 : ymax * 1.12);
+  const X = (x) => L + (x - xmin) / (xmax - xmin || 1) * (w - L - R);
+  const Y = (y) => T + (1 - y / ymax) * (h - T - B);
+  cv._m = {L, R, w, xmin, xmax};
+  if (opt.band && opt.band.hi > opt.band.lo) {            // target range: a quiet band behind the lines
+    g.fillStyle = css("--band"); g.fillRect(L, Y(opt.band.hi), w - L - R, Y(opt.band.lo) - Y(opt.band.hi));
+  }
+  g.strokeStyle = css("--grid"); g.fillStyle = css("--muted"); g.lineWidth = 1; g.font = F(12);
+  const ystep = niceStep(ymax / Math.max(1, Math.min(5, Math.floor((h - T - B) / 28))));
+  for (let y = 0; y <= ymax + 1e-9; y += ystep) { g.beginPath(); g.moveTo(L, Y(y)); g.lineTo(w - R, Y(y)); g.stroke(); g.fillText(String(+y.toPrecision(4)), 4, Y(y) + 4); }
+  g.strokeStyle = css("--line"); g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(w - R, Y(0)); g.stroke();
+  const xstep = niceStep((xmax - xmin) / Math.max(2, Math.floor((w - L - R) / 90)));
+  const hours = xmax > 180, ticks = [];              // tick labels centred on the tick; the unit once, on the last one
+  for (let x = 0; x <= xmax + 1e-9; x += hours ? Math.max(60, Math.round(xstep / 60) * 60) : xstep) ticks.push(x);
+  const place = (x, last) => {
+    const s = (hours ? String(+(x / 60).toFixed(2)) : String(+x.toFixed(1))) + (last ? (hours ? " h" : " min") : "");
+    const tw = g.measureText(s).width;
+    return {s, px: Math.max(2, Math.min(X(x) - tw / 2, w - 2 - tw)), tw};
+  };
+  const lastTick = place(ticks[ticks.length - 1], true);
+  let prevEnd = -1e9;
+  ticks.forEach((x, i) => {
+    const q = i === ticks.length - 1 ? lastTick : place(x, false);
+    if (q.px < prevEnd + 8 || (i < ticks.length - 1 && q.px + q.tw > lastTick.px - 8)) return;
+    g.fillText(q.s, q.px, h - 6); prevEnd = q.px + q.tw;
+  });
+  g.save(); g.beginPath(); g.rect(L, 0, w - L - R, h - B + 1); g.clip();
+  for (const s of series) {
+    g.strokeStyle = s.color; g.lineWidth = s.width || 2; g.setLineDash(s.dash || []); g.lineJoin = "round";
+    g.beginPath(); let started = false, prev = null;
+    for (const p of s.pts) {
+      if (p[1] === null || !isFinite(p[1])) { started = false; prev = null; continue; }
+      const x = X(p[0]), y = Y(p[1]);
+      if (!started) { g.moveTo(x, y); started = true; }
+      else if (s.step && prev) { g.lineTo(x, Y(prev[1])); g.lineTo(x, y); }
+      else g.lineTo(x, y);
+      prev = p;
+    }
+    g.stroke(); g.setLineDash([]);
+  }
+  g.restore();
+  // end labels (few, in text ink, with a short stroke of the series colour), nudged apart
+  const ends = series.filter(s => s.label && s.pts.length).map(s => ({s, y: Y(s.pts[s.pts.length - 1][1])})).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14;
+  g.font = F(12, 650);
+  for (const e of ends) {
+    const y = Math.max(T + 6, Math.min(h - B - 4, e.y));
+    g.strokeStyle = e.s.color; g.lineWidth = 2.5; g.setLineDash(e.s.dash || []);
+    g.beginPath(); g.moveTo(w - R + 3, y); g.lineTo(w - R + 11, y); g.stroke(); g.setLineDash([]);
+    g.fillStyle = css("--ink-2"); g.fillText(e.s.label, w - R + 14, y + 4);
+  }
+  const t = opt.hover;
+  if (t !== undefined && t !== null && t >= xmin && t <= xmax) {
+    const hx = X(t);
+    g.strokeStyle = css("--ink"); g.globalAlpha = 0.45; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(hx, T); g.lineTo(hx, h - B); g.stroke(); g.globalAlpha = 1;
+    const rows = [];
+    for (const s of series) {
+      if (!s.name) continue;
+      const v = valAt(s, t);
+      if (v === null || !isFinite(v)) continue;
+      rows.push([s, v]);
+      g.fillStyle = css("--chart"); g.beginPath(); g.arc(hx, Y(v), 5.5, 0, 2 * Math.PI); g.fill();
+      g.fillStyle = s.color; g.beginPath(); g.arc(hx, Y(v), 3.5, 0, 2 * Math.PI); g.fill();
+    }
+    if (rows.length) {                 // one tooltip, every series: value first (strong), name after
+      const dec = opt.dec === undefined ? 2 : opt.dec, unit = opt.unit ? " " + opt.unit : "";
+      const head = xmax > 180 ? `${fmt(t, 0)} min (${fmt(t / 60, 2)} h)` : `${fmt(t, 1)} min`;
+      const vals = rows.map(r => `${r[1].toFixed(dec)}${unit}`);
+      g.font = F(12.5, 700);
+      let vw = 0; for (const v of vals) vw = Math.max(vw, g.measureText(v).width);
+      g.font = F(12.5, 500);
+      let nw = 0; for (const r of rows) nw = Math.max(nw, g.measureText(r[0].name).width);
+      g.font = F(12.5, 700);
+      const bw = Math.max(g.measureText(head).width, 22 + vw + 10 + nw) + 20, bh = 24 + 17 * rows.length;
+      let bx = hx + 12; if (bx + bw > w - 4) bx = hx - 12 - bw; bx = Math.max(4, bx);
+      const by = T + 4;
+      g.fillStyle = css("--panel"); g.strokeStyle = css("--line"); g.globalAlpha = 0.97;
+      g.beginPath(); g.roundRect ? g.roundRect(bx, by, bw, bh, 8) : g.rect(bx, by, bw, bh); g.fill(); g.globalAlpha = 1; g.stroke();
+      g.fillStyle = css("--ink"); g.fillText(head, bx + 10, by + 16);
+      rows.forEach((r, k) => {
+        const y = by + 34 + 17 * k;
+        g.strokeStyle = r[0].color; g.lineWidth = 2.5; g.setLineDash(r[0].dash || []);
+        g.beginPath(); g.moveTo(bx + 10, y - 4); g.lineTo(bx + 24, y - 4); g.stroke(); g.setLineDash([]);
+        g.font = F(12.5, 700); g.fillStyle = css("--ink"); g.fillText(vals[k], bx + 30, y);
+        g.font = F(12.5, 500); g.fillStyle = css("--muted"); g.fillText(r[0].name, bx + 30 + vw + 10, y);
+      });
+    }
+  }
+}
+function bindHover(cv, key, redraw) {        // crosshair shared by the charts of one tab; arrow keys move it too
+  const set = (t) => { if (t === null) delete S.hover[key]; else S.hover[key] = t; redraw(); };
+  const move = (e) => {
+    const m = cv._m; if (!m) return;
+    const px = e.clientX - cv.getBoundingClientRect().left;
+    set(px < m.L || px > m.w - m.R ? null : m.xmin + (px - m.L) / (m.w - m.L - m.R) * (m.xmax - m.xmin));
+  };
+  cv.addEventListener("pointermove", move); cv.addEventListener("pointerdown", move);
+  cv.addEventListener("pointerleave", () => set(null));
+  cv.tabIndex = 0;
+  cv.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const m = cv._m; if (!m) return;
+    const stepT = (m.xmax - m.xmin) / 60, cur = S.hover[key] === undefined ? m.xmax / 2 : S.hover[key];
+    set(Math.max(m.xmin, Math.min(m.xmax, cur + (e.key === "ArrowRight" ? stepT : -stepT))));
+  });
+  cv.addEventListener("blur", () => set(null));
+}
+
+// ------------------------------------------------------------------ layout
+function buildTabs() {
+  const names = DRUGS.map(d => [d, META.drugs[d]]).concat([["solver", "Rate Solver"], ["combined", "Combined"]]);
+  $("tabs").replaceChildren(...names.map(([k, v]) => el("button", {role: "tab", "aria-selected": S.tab === k ? "true" : "false", class: S.tab === k ? "on" : "", text: v, onclick: () => { S.tab = k; buildTabs(); buildMain(); }})));
+}
+function buildFilters() {
+  for (const k of ["age", "weight", "height"]) { $("f_" + k).value = S.patient[k]; $("f_" + k).onchange = () => { const v = parseFloat($("f_" + k).value); if (isFinite(v)) { S.patient[k] = v; changedShared(); } }; }
+  $("f_sex").value = S.patient.sex; $("f_sex").onchange = () => { S.patient.sex = $("f_sex").value; changedShared(); };
+  $("f_range").replaceChildren(...RANGES.filter(r => r <= META.simMaxMinutes).map(r => el("button", {class: S.minutes === r ? "on" : "", text: r >= 120 ? `${r / 60} h` : `${r} 분`, onclick: () => { S.minutes = r; buildFilters(); changedShared(); }})));
+  const bmi = S.patient.weight / Math.pow(S.patient.height / 100, 2);
+  $("f_hint").textContent = `BMI ${fmt(bmi, 1)} · 환자 값과 표시 시간은 모든 탭에 같이 적용됩니다`;
+}
+function changedShared() { buildFilters(); simulateAll(); if (S.tab === "solver") S.solver.result = null, buildMain(); }
+function buildMain() {
+  if (S.tab === "solver") return buildSolver();
+  if (S.tab === "combined") return buildCombined();
+  buildDrug(S.tab);
+}
+const numIn = (value, on, attrs) => el("input", Object.assign({type: "number", step: "any", value: value ?? "", onchange: (e) => on(e.target.value.trim() === "" ? null : parseFloat(e.target.value))}, attrs || {}));
+const selIn = (value, options, on) => { const s = el("select", {onchange: (e) => on(e.target.value)}, options.map(([k, v]) => el("option", {value: k, text: v}))); s.value = value; return s; };
+const lab = (text, control, cls) => el("label", {class: cls || ""}, text, control);
+
+function buildDrug(d) {
+  const st = S.drugs[d], mu = massOf(d), u = META.units[d];
+  const models = META.models.filter(m => m.drug === d);
+  const mm = models.find(m => m.key === st.model) || {};
+  const upd = (rebuild) => { if (rebuild) buildDrug(d); simulate(d); };
+  const set = (k, rebuild) => (v) => { st[k] = v; upd(rebuild); };
+  const modelCard = el("div", {class: "card"}, el("h3", {text: "모델"}), el("div", {class: "ctl"},
+    lab("PK 모델 A (실선)", selIn(st.model, models.map(m => [m.key, m.label]), (v) => { st.model = v; if (st.compare === v) st.compare = ""; upd(true); }), "wide"),
+    lab("비교 모델 B (점선)", selIn(st.compare, [["", "없음"]].concat(models.filter(m => m.key !== st.model).map(m => [m.key, m.label])), set("compare", true)), "wide"),
+    mm.opioids ? el("label", {class: "chk wide"}, el("input", {type: "checkbox", checked: st.opioids, onchange: (e) => { st.opioids = e.target.checked; upd(false); }}), "Opioid 병용 (CL × 0.870, 대사체 CL × 0.72)") : null,
+    lab(`주사기 농도 (${mu}/mL)`, numIn(st.conc, (v) => { if (v > 0) { st.conc = v; upd(false); } }, {min: "0.001"})),
+    lab(`목표 범위 (${u})`, el("span", {style: "display:flex;gap:4px"}, numIn(st.bandLo, (v) => { st.bandLo = v ?? 0; renderResult(d); }, {"aria-label": "목표 범위 하한"}), numIn(st.bandHi, (v) => { st.bandHi = v ?? 0; renderResult(d); }, {"aria-label": "목표 범위 상한"})))));
+  const dose = el("div", {class: "card"}, el("h3", {text: "투여 계획"}),
+    el("div", {class: "seg", role: "group", "aria-label": "투여 방식", style: "flex-wrap:wrap;margin-bottom:8px"}, MODES.map(([k, v]) => el("button", {class: st.mode === k ? "on" : "", text: v, onclick: () => { st.mode = k; upd(true); }}))));
+  const c = el("div", {class: "ctl"});
+  const bolusRows = () => [
+    lab("Bolus", numIn(st.bolus, (v) => { st.bolus = v ?? 0; upd(false); }, {min: "0"})),
+    lab("단위", selIn(st.bolusUnits, bolusUnitsOf(d).map(x => [x, x]), set("bolusUnits", false))),
+    el("label", {class: "chk"}, el("input", {type: "checkbox", checked: st.bolusByPump, onchange: (e) => { st.bolusByPump = e.target.checked; upd(true); }}), "펌프로 투여"),
+    st.bolusByPump ? lab("Bolus 속도 (mL/hr)", numIn(st.bolusRate, (v) => { if (v > 0) { st.bolusRate = v; upd(false); } }, {min: "0.01", max: META.maxRate})) : el("span", {class: "hint", text: "손으로 한 번에 (t = 0)"}),
+  ];
+  const rateUnitSel = () => lab("속도 단위", selIn(st.rateUnits, rateUnitsOf(d).map(x => [x, x]), set("rateUnits", false)));
+  const stopRow = () => lab("주입 정지 (분, 비우면 계속)", numIn(st.stop, set("stop", false), {min: "0", placeholder: "없음"}), "wide");
+  if (st.mode === "continuous") c.append(lab("주입 속도", numIn(st.rate, (v) => { st.rate = v ?? 0; upd(false); }, {min: "0"})), rateUnitSel(), stopRow());
+  else if (st.mode === "bolus") c.append(...bolusRows());
+  else if (st.mode === "bolusinf") c.append(...bolusRows(), lab("유지 속도", numIn(st.rate, (v) => { st.rate = v ?? 0; upd(false); }, {min: "0"})), rateUnitSel(), stopRow());
+  else if (st.mode === "steps") {
+    c.append(...bolusRows(), rateUnitSel(), el("span"));
+    const rows = el("div", {class: "rows wide"}, el("div", {class: "r muted", style: "font-size:12px;font-weight:600"}, el("span", {text: "시작 (분)"}), el("span", {text: `속도 (${st.rateUnits})`}), el("span")),
+      st.steps.map((x, i) => el("div", {class: "r"}, numIn(x.t, (v) => { x.t = v ?? 0; upd(false); }, {min: "0", "aria-label": `단계 ${i + 1} 시작`}), numIn(x.rate, (v) => { x.rate = v ?? 0; upd(false); }, {min: "0", "aria-label": `단계 ${i + 1} 속도`}),
+        el("button", {class: "btn sm", title: "이 단계 지우기", "aria-label": `단계 ${i + 1} 지우기`, text: "×", onclick: () => { st.steps.splice(i, 1); upd(true); }}))),
+      el("button", {class: "btn sm", text: "+ 단계", onclick: () => { const last = st.steps[st.steps.length - 1] || {t: 0, rate: st.rate}; st.steps.push({t: last.t + 30, rate: last.rate}); upd(true); }}));
+    c.append(rows, stopRow());
+  } else {
+    c.append(lab("TCI 기준", selIn(st.site, [["effect", "Effect site (Ce)"], ["plasma", "Plasma (Cp)"]], set("site", false))), el("span"));
+    const rows = el("div", {class: "rows wide"}, el("div", {class: "r muted", style: "font-size:12px;font-weight:600"}, el("span", {text: "시각 (분)"}), el("span", {text: `목표 (${u})`}), el("span")),
+      st.targets.map((x, i) => el("div", {class: "r"}, numIn(x.t, (v) => { x.t = v ?? 0; upd(false); }, {min: "0", "aria-label": `목표 ${i + 1} 시각`}), numIn(x.value, (v) => { x.value = v ?? 0; upd(false); }, {min: "0", "aria-label": `목표 ${i + 1} 값`}),
+        el("button", {class: "btn sm", title: "이 목표 지우기", "aria-label": `목표 ${i + 1} 지우기`, text: "×", disabled: st.targets.length < 2, onclick: () => { st.targets.splice(i, 1); upd(true); }}))),
+      el("button", {class: "btn sm", text: "+ 목표", onclick: () => { const last = st.targets[st.targets.length - 1]; st.targets.push({t: last.t + 30, value: last.value}); upd(true); }}));
+    c.append(rows, el("div", {class: "hint wide", text: `제어기와 같은 식을 10초마다 적용한 이상적인 펌프입니다 (상한 ${META.maxRate} mL/hr, AS50 속도 눈금). 실제 펌프의 동작은 「연습(--sim)」으로 확인하십시오.`}));
+  }
+  dose.append(c);
+  const left = el("div", {class: "stack"}, modelCard, dose, el("div", {class: "card", id: "modelInfo"}));
+  const right = el("div", {class: "stack", id: "result"});
+  $("main").replaceChildren(el("div", {class: "grid"}, left, right));
+  buildResultShell(d);
+  if (S.results[d] || S.errors[d]) renderResult(d); else simulate(d, true);
+}
+function buildResultShell(d) {
+  const u = META.units[d];
+  const mk = (id, cls, label) => { const cv = el("canvas", {id, role: "img", "aria-label": label}); return el("div", {class: "cv " + cls}, cv); };
+  $("result").replaceChildren(
+    el("div", {id: "msgs", class: "stack"}),
+    el("div", {class: "card"}, el("div", {class: "lg", id: "lgConc"}), mk("cConc", "conc", `${META.drugs[d]} 혈장·효과처 농도 곡선`)),
+    el("div", {class: "card", id: "bisCard", hidden: true}, el("div", {class: "lg", id: "lgBis"}), mk("cBis", "strip", "예측 BIS 곡선")),
+    el("div", {class: "card"}, el("div", {class: "lg"}, el("span", {}, el("i", {class: "sw", style: "--c:var(--rate)"}), "주입 속도"), el("span", {class: "u", text: "mL/hr"})), mk("cRate", "strip", "주입 속도 그래프")),
+    el("div", {class: "card"}, el("h3", {text: "Key values"}), el("div", {class: "tiles", id: "tiles"})),
+    el("div", {class: "card"}, el("details", {id: "tblWrap"}, el("summary", {text: "표로 보기"}), el("div", {id: "tbl", style: "max-height:320px;overflow:auto;margin-top:6px"}))));
+  const redraw = () => drawDrug(d);
+  for (const id of ["cConc", "cBis", "cRate"]) bindHover($(id), d, redraw);
+}
+function seriesOf(j, k, field, color, name, dash, label) {
+  const c = j.curves[k]; const arr = field === "bis" ? (c.pd ? c.pd.bis : null) : c[field];
+  if (!arr) return null;
+  return {pts: j.t.map((t, i) => [t, arr[i]]), color, name, dash, label, width: k === 0 ? 2 : 1.6};
+}
+function drawDrug(d) {
+  const j = S.results[d]; if (!j || !$("cConc")) return;
+  const st = S.drugs[d], hover = S.hover[d], two = j.curves.length > 1;
+  const A = two ? " A" : "", conc = [];
+  conc.push(seriesOf(j, 0, "cp", css("--cp"), "Cp" + A, null, "Cp"), seriesOf(j, 0, "ce", css("--ce"), "Ce" + A, null, "Ce"));
+  if (two) conc.push(seriesOf(j, 1, "cp", css("--cp"), "Cp B", [6, 4]), seriesOf(j, 1, "ce", css("--ce"), "Ce B", [6, 4]));
+  chart($("cConc"), conc.filter(Boolean), {xmax: j.minutes, hover, unit: j.units, dec: j.units === "ng/mL" && j.drug === "sufentanil" ? 4 : 3,
+    band: {lo: st.bandLo, hi: st.bandHi}});
+  const hasBis = j.curves.some(c => c.pd);
+  if (hasBis) {
+    const bis = j.curves.map((c, k) => c.pd ? seriesOf(j, k, "bis", css("--bis"), "BIS 예측" + (two ? (k ? " B" : " A") : ""), k ? [6, 4] : null) : null).filter(Boolean);
+    chart($("cBis"), bis, {xmax: j.minutes, hover, dec: 0, ymax: 100, band: {lo: 40, hi: 60}});
+  }
+  const stepPts = [[0, 0]];                        // step series: a value holds until the next point
+  let cur = 0, last = 0;
+  for (const p of j.dosing.pieces) { if (p[0] > cur + 1e-9) stepPts.push([cur, 0]); stepPts.push([p[0], p[3]]); cur = p[1]; last = p[3]; }
+  if (cur < j.minutes - 1e-9) { stepPts.push([cur, 0]); stepPts.push([j.minutes, 0]); } else stepPts.push([j.minutes, last]);
+  chart($("cRate"), [{pts: stepPts, color: css("--rate"), step: true, name: "속도"}], {xmax: j.minutes, hover, unit: "mL/hr", dec: 2});
+}
+function renderResult(d) {
+  if (S.tab !== d || !$("result")) return;
+  const j = S.results[d], err = S.errors[d], msgs = $("msgs");
+  msgs.replaceChildren();
+  if (err) msgs.append(el("div", {class: "err", role: "alert", text: err + (j ? "  (아래는 마지막으로 계산된 결과입니다)" : "")}));
+  if (!j) return;
+  for (const n of j.dosing.notes) msgs.append(el("div", {class: "note", text: n}));
+  const two = j.curves.length > 1, u = j.units;
+  const key = (cls, col, text) => el("span", {}, el("i", {class: "sw " + cls, style: `--c:var(${col})`}), text);
+  const st = S.drugs[d];
+  fill($("lgConc"), key("", "--cp", "Plasma (Cp)"), key("", "--ce", "Effect site (Ce)"),
+    two ? el("span", {}, el("i", {class: "sw dash"}), `점선: B · ${j.curves[1].label}`) : null,
+    st.bandHi > st.bandLo ? el("span", {}, el("i", {class: "sw box"}), `목표 범위 ${sig(st.bandLo)}–${sig(st.bandHi)}`) : null, el("span", {class: "u", text: u}));
+  const hasBis = j.curves.some(c => c.pd);
+  $("bisCard").hidden = !hasBis;
+  if (hasBis) {
+    const pd = j.curves.find(c => c.pd).pd;
+    fill($("lgBis"), key("", "--bis", `BIS 예측 · ${pd.label}`), two && j.curves[1].pd ? el("span", {}, el("i", {class: "sw dash", style: "--c:var(--bis)"}), "B") : null,
+      el("span", {}, el("i", {class: "sw box"}), "BIS 40–60"), el("span", {class: "u", text: `BIS ke0 ${sig(pd.ke0)}/min · Ce50 ${sig(pd.ce50)} ${u} · 지연 ${fmt(pd.lagS, 0)} s`}));
+  }
+  drawDrug(d);
+  // key values
+  const a = j.curves[0], kv = a.keyValues, dec = d === "sufentanil" ? 4 : 2;
+  const tile = (k, v, s) => el("div", {class: "tile"}, el("div", {class: "k", text: k}), el("div", {class: "v", text: v}), el("div", {class: "s", text: s || ""}));
+  const tiles = [
+    tile("Cp @ 5 min", fmt(kv.cp5, dec), u), tile("Ce @ 5 min", fmt(kv.ce5, dec), u),
+    tile("Peak Ce", fmt(kv.peakCe, dec), `${fmt(kv.peakCeT, 1)} min · ${u}`), tile("Peak Cp", fmt(kv.peakCp, dec), `${fmt(kv.peakCpT, 1)} min · ${u}`),
+    tile(`끝 (${j.minutes >= 120 ? j.minutes / 60 + " h" : j.minutes + " min"}) Ce`, fmt(kv.endCe, dec), `Cp ${fmt(kv.endCp, dec)} ${u}`),
+    tile("Css (마지막 속도)", kv.css === null ? "–" : fmt(kv.css, dec), kv.css === null ? "주입 없음" : u),
+    tile("총 투여량", sig(j.dosing.totalMass, 4), `${j.massUnits} · ${sig(j.dosing.totalMl, 4)} mL`),
+  ];
+  if (a.pd) tiles.push(tile("BIS 최저 (예측)", fmt(kv.bisMin, 0), `${fmt(kv.bisMinT, 1)} min`), tile("BIS @ 끝 (예측)", fmt(kv.bisEnd, 0), kv.bis5 === null ? "" : `5 min: ${fmt(kv.bis5, 0)}`));
+  $("tiles").replaceChildren(...tiles);
+  // model card
+  const info = $("modelInfo");
+  const mrow = (c, tag) => {
+    const p = c.params;
+    const cells = [["V1", p.v1, "L"], ["V2", p.v2, "L"], ["V3", p.v3, "L"], ["CL", p.cl1, "L/min"], ["Q2", p.cl2, "L/min"], ["Q3", p.cl3, "L/min"], ["ke0", c.ke0, "/min"], ["tPeak", c.tPeak, "min"]];
+    return el("div", {}, el("h3", {text: `${tag}${c.label}`}),
+      el("div", {class: "pgrid"}, cells.map(([k, v, un]) => el("div", {}, el("span", {class: "k", text: k}), el("b", {text: sig(v, 3)}), el("span", {class: "k", text: un})))),
+      el("div", {class: "ref", style: "margin-top:6px", text: c.reference}),
+      c.pd ? el("div", {class: "ref", style: "margin-top:4px", text: `PD: ${c.pd.reference}`}) : null);
+  };
+  fill(info, mrow(a, two ? "A · " : ""), two ? el("div", {style: "margin-top:10px"}, mrow(j.curves[1], "B · ")) : null);
+  // table view
+  const stepT = niceStep(j.minutes / 12), head = ["min", "Cp" + (two ? " A" : ""), "Ce" + (two ? " A" : "")];
+  if (two) head.push("Cp B", "Ce B");
+  if (a.pd) head.push("BIS 예측");
+  const rowsT = [];
+  for (let t = 0; t <= j.minutes + 1e-9; t += stepT) {
+    const i = Math.min(j.t.length - 1, Math.round(t / j.minutes * (j.t.length - 1)));
+    const r = [fmt(j.t[i], 0), sig(a.cp[i], 4), a.ce ? sig(a.ce[i], 4) : "–"];
+    if (two) r.push(sig(j.curves[1].cp[i], 4), j.curves[1].ce ? sig(j.curves[1].ce[i], 4) : "–");
+    if (a.pd) r.push(fmt(a.pd.bis[i], 0));
+    rowsT.push(r);
+  }
+  $("tbl").replaceChildren(el("table", {}, el("tr", {}, head.map(x => el("th", {text: x}))), rowsT.map(r => el("tr", {}, r.map(x => el("td", {text: x}))))));
+}
+
+// ------------------------------------------------------------------ Rate Solver
+function buildSolver() {
+  const sv = S.solver, d = sv.drug, st = S.drugs[d], mu = massOf(d), u = META.units[d];
+  if (sv.target === null) sv.target = META.typical[d];
+  const re = () => buildSolver();
+  const inputs = el("div", {class: "card"}, el("h3", {text: "Rate Solver"}), el("div", {class: "ctl"},
+    lab("약물", selIn(d, DRUGS.map(x => [x, META.drugs[x]]), (v) => { sv.drug = v; sv.target = META.typical[v]; sv.result = null; sv.error = null; re(); })),
+    lab("기준", selIn(sv.basis, [["ce", "Effect site (Ce)"], ["cp", "Plasma (Cp)"]], (v) => { sv.basis = v; })),
+    lab(`목표 (${u})`, numIn(sv.target, (v) => { sv.target = v; }, {min: "0"})),
+    lab("풀 문제", selIn(sv.kind, [["loading", "부하 용량 + 유지 속도"], ["rate", "유지 속도만"], ["schedule", "단계 감량 스케줄 (6 h)"]], (v) => { sv.kind = v; sv.result = null; re(); })),
+    sv.kind === "loading" ? lab("목표를 맞출 시각 (분)", numIn(sv.tHold, (v) => { sv.tHold = v; }, {min: "1"})) : null,
+    sv.kind === "loading" ? lab(`Bolus 상한 (${mu})`, numIn(sv.bolusMax ?? META.bolusMax[d], (v) => { sv.bolusMax = v; }, {min: "0"})) : null,
+    sv.kind === "rate" ? el("label", {class: "chk wide"}, el("input", {type: "checkbox", checked: sv.css, onchange: (e) => { sv.css = e.target.checked; re(); }}), "항정 상태(Css)에서 목표") : null,
+    sv.kind === "rate" && !sv.css ? lab("목표를 맞출 시각 (분)", numIn(sv.at, (v) => { sv.at = v; }, {min: "0.1"})) : null,
+    sv.kind === "rate" ? lab(`먼저 줄 bolus (${mu}, 0 = 없음)`, numIn(sv.fixedBolus, (v) => { sv.fixedBolus = v ?? 0; }, {min: "0"})) : null,
+    sv.kind === "schedule" ? lab("단계 시각", selIn(sv.preset, [["std", "표준 0·15·30·60·120·180·240·300분"], ["hour", "매시간"]], (v) => { sv.preset = v; }), "wide") : null,
+    sv.kind === "schedule" ? lab(`먼저 줄 bolus (${mu}, 0 = 없음)`, numIn(sv.schedBolus, (v) => { sv.schedBolus = v ?? 0; }, {min: "0"})) : null,
+    el("div", {class: "hint wide", text: `모델·주사기 농도·opioid·bolus 방식은 ${META.drugs[d]} 탭의 설정을 씁니다: ${(META.models.find(m => m.key === st.model) || {}).label}, ${st.conc} ${mu}/mL, bolus ${st.bolusByPump ? `펌프 ${st.bolusRate} mL/hr` : "손으로 한 번에"}.`}),
+    el("button", {class: "btn pri wide", text: "풀기", onclick: solveNow})));
+  const out = el("div", {class: "stack", id: "solverOut"});
+  $("main").replaceChildren(el("div", {class: "grid"}, el("div", {class: "stack"}, inputs,
+    el("div", {class: "card ref", text: "유지 속도는 선형성으로 정확히 풉니다. 부하 용량은 목표를 0.2% 넘게 넘지 않는 가장 큰 bolus를 이분법으로 찾습니다. 단계 감량은 각 구간 끝에서 농도가 목표로 돌아오게 구간마다 속도를 풉니다. 펌프 한 대이므로 유지 주입은 bolus가 끝난 뒤 시작한다고 봅니다."})), out));
+  renderSolver();
+}
+async function solveNow() {
+  const sv = S.solver, d = sv.drug, st = S.drugs[d], mu = massOf(d);
+  const req = {patient: S.patient, model: st.model, opioids: st.opioids, conc: st.conc, basis: sv.basis, target: sv.target, kind: sv.kind,
+               bolusRateMlH: st.bolusByPump ? st.bolusRate : null};
+  if (sv.kind === "loading") req.loading = {tHold: sv.tHold, bolusMax: sv.bolusMax ?? META.bolusMax[d]};
+  else if (sv.kind === "rate") req.rate = {at: sv.css ? "css" : sv.at, bolus: sv.fixedBolus > 0 ? {amount: sv.fixedBolus, units: mu} : null};
+  else req.schedule = {preset: sv.preset, bolus: sv.schedBolus > 0 ? {amount: sv.schedBolus, units: mu} : null};
+  const j = await post("/api/plan", req);
+  if (j.ok) { sv.result = j; sv.error = null; } else { sv.result = null; sv.error = j.msg || "계산 실패"; }
+  renderSolver();
+}
+function applyPlan() {                         // copy the solved plan into the drug tab as a "속도 변경" plan and show it
+  const sv = S.solver, j = sv.result, d = j.drug, st = S.drugs[d], b = j.apply.bolus;
+  st.mode = "steps"; st.rateUnits = "mL/hr"; st.stop = null;
+  st.bolus = b ? b.amount : 0; st.bolusUnits = massOf(d);
+  st.steps = j.kind === "schedule" ? j.steps.map(x => ({t: x.t, rate: x.mlH})) : [{t: 0, rate: j.rate.mlH}];
+  S.tab = d; buildTabs(); buildMain(); simulate(d, true);
+}
+function renderSolver() {
+  const out = $("solverOut"); if (!out) return;
+  const sv = S.solver, j = sv.result;
+  out.replaceChildren();
+  if (sv.error) out.append(el("div", {class: "err", role: "alert", text: sv.error}));
+  if (!j) { if (!sv.error) out.append(el("div", {class: "card muted", text: "값을 정하고 「풀기」를 누르면 결과가 여기에 나옵니다."})); return; }
+  const u = j.units, mu = j.massUnits, dec = j.drug === "sufentanil" ? 4 : 2;
+  const tile = (k, v, s) => el("div", {class: "tile"}, el("div", {class: "k", text: k}), el("div", {class: "v", text: v}), el("div", {class: "s", text: s || ""}));
+  const rv = (r) => `${sig(r.perKg, 3)} ${r.perKgUnits}`;
+  const card = el("div", {class: "card"}, el("h3", {text: `${META.drugs[j.drug]} · ${j.model.label} · 목표 ${j.basis === "ce" ? "Ce" : "Cp"} ${sig(j.target)} ${u}`}));
+  const tiles = el("div", {class: "tiles"});
+  if (j.kind === "loading") {
+    tiles.append(tile("부하 용량", sig(j.bolus, 3), `${mu} · ${sig(j.bolusPerKg, 3)} ${mu}/kg · ${sig(j.bolusMl, 3)} mL`), tile("유지 속도", sig(j.rate.mlH, 3), `mL/hr · ${rv(j.rate)}`),
+      tile("목표의 95% 도달", j.tReach === null ? "–" : fmt(j.tReach, 1), "min"), tile("최고", fmt(j.peak, dec), `${fmt(j.peakT, 1)} min · ${u}`),
+      tile("이후 최저", fmt(j.dip, dec), `${fmt(j.dipT, 1)} min · ${u}`), tile(`${sig(j.tHold)}분 값`, fmt(j.hold, dec), u));
+    const why = {"ok": "", "no-bolus": "bolus 없이도 목표를 넘지 않게 맞출 수 있어 부하 용량이 0입니다.", "bolus-ceiling": `Bolus 상한(${sig(j.bolusMax)} ${mu})까지 올려도 목표를 넘지 않습니다.`}[j.status];
+    if (why) card.append(el("div", {class: "note", style: "margin-bottom:8px", text: why}));
+  } else if (j.kind === "rate") {
+    tiles.append(tile("유지 속도", sig(j.rate.mlH, 3), `mL/hr · ${rv(j.rate)}`), tile(j.at === "css" ? "Css" : `${sig(j.at)}분 값`, fmt(j.value, dec), u),
+      tile("먼저 줄 bolus", sig(j.bolus, 3), `${mu}${j.bolusMin > 0 ? ` · ${fmt(j.bolusMin * 60, 0)}초` : ""}`));
+    if (j.status === "bolus-alone-above") card.append(el("div", {class: "note", style: "margin-bottom:8px", text: "bolus만으로도 그 시각의 농도가 목표보다 높아 유지 속도가 0입니다."}));
+  } else {
+    tiles.append(tile("유지 범위", `${fmt(j.min, dec)}–${fmt(j.max, dec)}`, `${u} · 목표의 95% 도달(${fmt(j.reach, 1)}분) 이후`), tile("최저 시각", fmt(j.minT, 0), "min"),
+      tile("먼저 줄 bolus", sig(j.bolus, 3), mu));
+    if (j.rises) card.append(el("div", {class: "note", style: "margin-bottom:8px", text: `속도가 다시 올라가는 단계가 ${j.rises}개 있습니다.`}));
+  }
+  card.append(tiles);
+  if (j.kind === "schedule") card.append(el("table", {style: "margin-top:10px;max-width:520px"}, el("tr", {}, ["시작 (분)", "mL/hr", j.steps[0].perKgUnits].map(x => el("th", {text: x}))),
+    j.steps.map(x => el("tr", {}, [fmt(x.t, 1), sig(x.mlH, 3), sig(x.perKg, 3)].map(v => el("td", {text: v}))))));
+  card.append(el("div", {style: "margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"}, el("button", {class: "btn pri", text: `${META.drugs[j.drug]} 탭에 적용해 곡선 보기`, onclick: applyPlan}),
+    el("span", {class: "hint", style: "margin:0", text: "시뮬레이터의 투여 계획만 바뀝니다. 펌프 설정은 바뀌지 않습니다."})));
+  out.append(card);
+}
+
+// ------------------------------------------------------------------ Combined
+function buildCombined() {
+  const pick = el("div", {class: "card"}, el("h3", {text: "같이 볼 약물 (각 탭의 투여 계획 그대로)"}), el("div", {style: "display:flex;gap:16px;flex-wrap:wrap"},
+    DRUGS.map(d => el("label", {class: "chk", style: "display:flex;align-items:center;gap:6px"}, el("input", {type: "checkbox", checked: S.drugs[d].combined, onchange: (e) => { S.drugs[d].combined = e.target.checked; buildCombined(); }}), META.drugs[d]))),
+    el("div", {class: "hint", text: "약물마다 단위가 달라 축을 따로 둔 작은 그래프로 나란히 그립니다. 예측 BIS는 각 약물 단독 모델의 값이며, 약물 사이의 상승 작용(예: propofol과 remifentanil)은 계산하지 않습니다."}));
+  $("main").replaceChildren(el("div", {class: "stack"}, pick, el("div", {class: "multi", id: "multi"})));
+  renderCombined();
+}
+function renderCombined() {
+  const box = $("multi"); if (!box || S.tab !== "combined") return;
+  const on = DRUGS.filter(d => S.drugs[d].combined);
+  box.replaceChildren(...on.map(d => {
+    const j = S.results[d], u = META.units[d];
+    const card = el("div", {class: "card"}, el("div", {class: "lg"}, el("b", {text: META.drugs[d]}), el("span", {}, el("i", {class: "sw", style: "--c:var(--cp)"}), "Cp"), el("span", {}, el("i", {class: "sw", style: "--c:var(--ce)"}), "Ce"), el("span", {class: "u", text: u})),
+      el("div", {class: "hint", style: "margin:0 2px 8px", text: j ? j.curves[0].label : " "}));
+    if (S.errors[d]) card.append(el("div", {class: "err", text: S.errors[d]}));
+    card.append(el("div", {class: "cv small"}, el("canvas", {id: "m_" + d, role: "img", "aria-label": `${META.drugs[d]} 농도 곡선`})));
+    if (j && j.curves[0].pd) card.append(el("div", {class: "lg", style: "margin-top:8px"}, el("span", {}, el("i", {class: "sw", style: "--c:var(--bis)"}), "BIS 예측 (단독)")), el("div", {class: "cv strip"}, el("canvas", {id: "mb_" + d, role: "img", "aria-label": `${META.drugs[d]} 예측 BIS`})));
+    return card;
+  }));
+  const draw = () => on.forEach(d => {
+    const j = S.results[d]; if (!j || !$("m_" + d)) return;
+    const st = S.drugs[d], hover = S.hover.combined;
+    chart($("m_" + d), [seriesOf(j, 0, "cp", css("--cp"), "Cp", null, "Cp"), seriesOf(j, 0, "ce", css("--ce"), "Ce", null, "Ce")].filter(Boolean),
+      {xmax: j.minutes, hover, unit: j.units, dec: d === "sufentanil" ? 4 : 3, band: {lo: st.bandLo, hi: st.bandHi}});
+    if ($("mb_" + d)) chart($("mb_" + d), [seriesOf(j, 0, "bis", css("--bis"), "BIS 예측")], {xmax: j.minutes, hover, dec: 0, ymax: 100, band: {lo: 40, hi: 60}});
+  });
+  on.forEach(d => ["m_", "mb_"].forEach(p => { const cv = $(p + d); if (cv) bindHover(cv, "combined", draw); }));
+  draw();
+}
+
+// ------------------------------------------------------------------ start
+async function start() {
+  try { META = await (await fetch("/api/meta")).json(); }
+  catch (e) { $("main").replaceChildren(el("div", {class: "err", text: "프로그램에 연결할 수 없습니다. tci_as50.py를 실행한 뒤 다시 여십시오."})); return; }
+  $("ver").textContent = `AS50 TCI v${META.version}${META.sim ? " · 연습 모드" : ""}`;
+  DRUGS.forEach(initDrug);
+  const q = new URLSearchParams(location.search);              // opened with F3: start from that pump's patient and model
+  for (const k of ["age", "weight", "height"]) { const v = parseFloat(q.get(k)); if (isFinite(v) && v > 0) S.patient[k] = v; }
+  if (q.get("sex") === "male" || q.get("sex") === "female") S.patient.sex = q.get("sex");
+  const d = q.get("drug");
+  if (DRUGS.includes(d)) {
+    S.tab = d; S.solver.drug = d;
+    const m = META.models.find(x => x.key === q.get("model") && x.drug === d);
+    if (m) S.drugs[d].model = m.key;
+    const c = parseFloat(q.get("conc")); if (isFinite(c) && c > 0) S.drugs[d].conc = c;
+    S.drugs[d].opioids = q.get("opioids") === "1";
+  }
+  buildFilters(); buildTabs(); buildMain(); simulateAll();
+  let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (S.tab === "combined") renderCombined(); else if (DRUGS.includes(S.tab)) drawDrug(S.tab); }, 80); });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (S.tab === "combined") renderCombined(); else if (DRUGS.includes(S.tab)) drawDrug(S.tab); });
+}
+start();
+</script>
+</body>
+</html>

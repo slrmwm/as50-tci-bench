@@ -10,7 +10,18 @@ Two groups of models, chosen by a key such as "propofol:eleveld":
     remifentanil:eleveld    Eleveld 2017, Anesthesiology 126:1005 (PMID 28509794),
                             or Kim 2017 (PMID 28509796) when BMI >= 30 and age >= 18
     sufentanil:gepts        Gepts 1995, Anesthesiology 83:1194 (PMID 8533912), tPeak 5.6 min
-    remimazolam:eleveld     Eleveld 2025, Br J Anaesth 135:206 (PMID 40312166), ke0 0.2983/min
+    remimazolam:eleveld     Eleveld 2025, Br J Anaesth 135:206 (PMID 40312166), ke0 0.2983/min,
+                            as stanpumpR runs it: sized by fat-free mass (the paper sizes by
+                            total weight), no opioid term
+
+  The paper's own form (not a stanpumpR port):
+    remimazolam:eleveld-paper  Eleveld 2025 as printed: the simplified TCI equations of p. 211
+                            (= Table 1 / the supplement's NONMEM $THETA), sized by WGT/70,
+                            optional opioid term CL x exp(-0.139340), ke0 0.298269/min.
+                            The default remimazolam model of the F2 dialog and the simulator.
+
+  Simulator only (pkpd.html comparison curve; not offered for the pump):
+    remimazolam:zhou        Zhou 2020, J Clin Anesth 66:109899 (PMID 32585566), Tables 2-3
 
   Classic models common in Asan Pump and commercial TCI pumps
   (Yi 2019, Acta Anaesthesiol Scand, PMID 30690713: Asan pump with modified
@@ -478,6 +489,76 @@ def remimazolam_eleveld(weight, height, age, sex, adjust_to_ffm=True):
 
 
 # --------------------------------------------------------------- classic models
+def remimazolam_eleveld_paper(weight, height, age, sex, adjust_to_ffm=True, opioids=False):
+    """Eleveld 2025 remimazolam exactly as the paper prints it for TCI.
+
+    Source: Eleveld DJ et al., Br J Anaesth 2025;135(1):206-217, doi 10.1016/j.bja.2025.02.038,
+    PMID 40312166 (free full text PMC12597572): the "simplified equations" on p. 211, which are
+    Table 1 with the covariate terms written out (reference: 70 kg, 35 y, male, no opioids,
+    normal hepatic function):
+
+        VSIZ = WGT/70                      CSIZ = (WGT/70)^0.75
+        KAV3 = 0.00730817 (AGE - 35)       KSV3 = 0.287037 (female)
+        KSCL = 0.162802 (female)           KOCL = -0.139340 (opioids present)
+        V1 = VSIZ 4.30730   V2 = VSIZ 12.2994   V3 = VSIZ 18.6411 exp(KAV3 + KSV3)
+        CL = CSIZ 1.11977 exp(KSCL + KOCL)
+        Q2 = VSIZ^0.75 1.45260             Q3 = (V3/18.6411)^0.75 0.297838
+        ke0 = 0.298269 /min   (the MOAA/S effect site; the BIS effect site, 0.145/min, is a
+                               pharmacodynamic parameter and lives in tci_pd.py)
+
+    Differences from `remimazolam_eleveld` (the stanpumpR port kept above): that one scales
+    volumes and clearance by fat-free mass relative to a 70 kg, 170 cm, 35 y man and has no
+    opioid term; the paper scales by total body weight (the authors did not test fat-free
+    mass because height was missing for part of the data). `height` is therefore unused here.
+    The Pugh-Child > 8 term on V3 (x exp(0.824)) is not offered.
+    `adjust_to_ffm` is accepted for the common signature and ignored.
+    """
+    female = sex == SEX_FEMALE
+    vsiz = weight / 70.0
+    csiz = vsiz ** 0.75
+    kav3 = 0.00730817 * (age - 35)
+    ksv3 = 0.287037 if female else 0.0
+    kscl = 0.162802 if female else 0.0
+    kocl = -0.139340 if opioids else 0.0
+    v1 = vsiz * 4.30730
+    v2 = vsiz * 12.2994
+    v3 = vsiz * 18.6411 * math.exp(kav3 + ksv3)
+    return dict(pk=dict(v1=v1, v2=v2, v3=v3, cl1=csiz * 1.11977 * math.exp(kscl + kocl),
+                        cl2=vsiz ** 0.75 * 1.45260, cl3=(v3 / 18.6411) ** 0.75 * 0.297838),
+                model_ke0=0.298269, tPeak=None, opioids=bool(opioids),
+                reference="Eleveld DJ et al., Br J Anaesth 2025;135(1):206-217, PMID 40312166: "
+                          "simplified TCI equations p. 211 (Table 1), sized by WGT/70"
+                          + (", opioids present (CL x exp(-0.139340))" if opioids else ", no opioids"))
+
+
+def remimazolam_zhou(weight, height, age, sex, adjust_to_ffm=True):
+    """Zhou 2020 remimazolam, for the simulator's comparison curve only (SIM_ONLY_MODELS).
+
+    Source: Zhou J et al., J Clin Anesth 2020;66:109899, doi 10.1016/j.jclinane.2020.109899,
+    PMID 32585566. Table 2 (per 70 kg, total weight; exponent 0.75 on clearances, 1 on
+    volumes): CL 61.6 L/h, V1 2.92 L, Q 22.9 L/h with the 19.1 L compartment, Q 69.6 L/h with
+    the 9.81 L compartment, female CL +11 %. Table 3: keo 8.08 /h (a BIS effect site),
+    x 1.17 when BMI > 25.
+    Not applied: the "Asian" factor on keo (x 0.520; the configuration has no such field),
+    ASA 3 on V1/V2, extracorporeal circulation, and the time-dependent fall in CL (IT50
+    31.5 h; about 1 % at 6 h, 6 % at 12 h), which the linear engine cannot carry.
+    The values were checked against two independent transcriptions of the paper's tables
+    (stanpumpR papers/digests/PMID_32585566.md, read from the PDF page images; and
+    vitaldb/tivatci), not against the PDF itself - see docs/pkpd-model-verification.md.
+    The compartment order is the engine's (fast one second): V2 9.81 L, V3 19.1 L.
+    """
+    f = weight / 70.0
+    ke0 = 8.08 / 60.0
+    if bmi(weight, height) > 25:
+        ke0 *= 1.17
+    return dict(pk=dict(v1=2.92 * f, v2=9.81 * f, v3=19.1 * f,
+                        cl1=61.6 / 60.0 * f ** 0.75 * (1.11 if sex == SEX_FEMALE else 1.0),
+                        cl2=69.6 / 60.0 * f ** 0.75, cl3=22.9 / 60.0 * f ** 0.75),
+                model_ke0=ke0, tPeak=None,
+                reference="Zhou J et al., J Clin Anesth 2020;66:109899, PMID 32585566: Tables 2-3 "
+                          "(keo 8.08/h is a BIS effect site; Asian, ASA 3, EC and time terms not applied)")
+
+
 def propofol_schnider_pk(weight, height, age, sex):
     lbm = lbm_james(weight, height, sex)
     return dict(v1=4.27, v2=18.9 - 0.391 * (age - 53), v3=238.0,
@@ -558,14 +639,23 @@ MODELS = {
     "propofol:eleveld": ("propofol", propofol_eleveld, "latest", "Propofol Eleveld 2018"),
     "remifentanil:eleveld": ("remifentanil", remifentanil_latest, "latest", "Remifentanil Eleveld 2017 / Kim 2017 (BMI>=30)"),
     "sufentanil:gepts": ("sufentanil", sufentanil_gepts, "latest", "Sufentanil Gepts 1995"),
-    "remimazolam:eleveld": ("remimazolam", remimazolam_eleveld, "latest", "Remimazolam Eleveld 2025"),
+    # listed before remimazolam:eleveld so that it is the first (default) remimazolam model in F2
+    "remimazolam:eleveld-paper": ("remimazolam", remimazolam_eleveld_paper, "paper",
+                                  "Remimazolam Eleveld 2025 (논문식, 체중 기준)"),
+    "remimazolam:eleveld": ("remimazolam", remimazolam_eleveld, "latest", "Remimazolam Eleveld 2025 (FFM 기준)"),
     "propofol:schnider": ("propofol", propofol_schnider, "classic", "Propofol Schnider (ke0 0.456)"),
     "propofol:schnider-tpeak": ("propofol", propofol_schnider_tpeak, "classic", "Propofol Schnider (tPeak 1.6)"),
     "propofol:marsh": ("propofol", propofol_marsh, "classic", "Propofol modified Marsh (ke0 1.21)"),
     "propofol:marsh-diprifusor": ("propofol", propofol_marsh_diprifusor, "classic", "Propofol Marsh / Diprifusor (ke0 0.26)"),
     "remifentanil:minto": ("remifentanil", remifentanil_minto, "classic", "Remifentanil Minto 1997"),
     "remimazolam:schuttler": ("remimazolam", remimazolam_schuttler, "classic", "Remimazolam Schuttler 2020 (Asan Pump)"),
+    "remimazolam:zhou": ("remimazolam", remimazolam_zhou, "compare", "Remimazolam Zhou 2020 (시뮬레이터 비교용)"),
 }
+
+# models that take the "opioids present" switch (Eleveld 2025: CL x exp(-0.139340))
+OPIOID_MODELS = frozenset({"remimazolam:eleveld-paper"})
+# models drawn by the simulator (pkpd.html) only: not in the F2 list, refused as a pump configuration
+SIM_ONLY_MODELS = frozenset({"remimazolam:zhou"})
 
 # the model stanpumpR's API runs for each drug (so the HTTP backend matches)
 API_DEFAULT_MODEL = {"propofol": "propofol:eleveld", "remifentanil": "remifentanil:eleveld",
@@ -577,19 +667,24 @@ def base_units(drug):
     return ("mcg", "ng/mL") if ng else ("mg", "mcg/mL")
 
 
-def resolve_model(key, weight, height, age, sex, adjust_to_ffm=True):
-    """Model key + patient -> kinetics dict used by the engine."""
+def resolve_model(key, weight, height, age, sex, adjust_to_ffm=True, opioids=False):
+    """Model key + patient -> kinetics dict used by the engine.
+
+    `opioids` only reaches the models in OPIOID_MODELS; the others ignore it."""
     if key not in MODELS:
         raise KeyError(f"unknown model {key!r}; choose one of {', '.join(MODELS)}")
     drug, fn, group, label = MODELS[key]
-    m = fn(weight, height, age, sex, adjust_to_ffm)
+    if key in OPIOID_MODELS:
+        m = fn(weight, height, age, sex, adjust_to_ffm, opioids=bool(opioids))
+    else:
+        m = fn(weight, height, age, sex, adjust_to_ffm)
     if "ke0_fixed" in m:
         K = build_kinetics(m["pk"], tpeak=None, ke0=m["ke0_fixed"])
     else:
         K = build_kinetics(m["pk"], tpeak=m.get("tPeak"), model_ke0=m.get("model_ke0"))
     mass, conc = base_units(drug)
     K.update(drug=drug, key=key, group=group, label=label, reference=m["reference"],
-             massUnits=mass, concentrationUnits=conc)
+             massUnits=mass, concentrationUnits=conc, opioids=bool(m.get("opioids", False)))
     return K
 
 

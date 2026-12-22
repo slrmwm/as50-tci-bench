@@ -2,6 +2,40 @@
 
 버전 형식은 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다. 실기 검증을 마치지 않은 벤치 시험용이라 0.x로 둡니다. 버전 번호는 `tci/tci_as50.py`의 `__version__`에 있고, 터미널 첫 줄, 상태 화면 제목줄, 로그 첫 줄(`version`)에 찍힙니다.
 
+## [Unreleased] (0.9.0 예정)
+
+PK/PD 시뮬레이터(F3)와 예측 BIS를 넣은 판입니다. **펌프 제어 루프와 속도 계산은 바뀌지 않았습니다.** 예측 BIS와 시뮬레이터는 화면 표시·가상 곡선 전용이고 펌프에 보내는 속도에 쓰이지 않습니다. 아직 배포하지 않았습니다(`__version__`은 0.8.0 그대로, 설치기 버전 고정도 그대로).
+
+### 추가
+- **PK/PD 시뮬레이터 (`tci/pkpd.html`, `tci/tci_pkpd.py`, F3):** 상태 화면에서 F3 또는 「F3 시뮬레이터」를 누르면 새 창으로 열립니다. 약물 탭(Propofol, Remifentanil, Remimazolam, Sufentanil), 모델 A/B 겹쳐 보기, 투여 방식(연속 주입, Bolus, Bolus + 주입, 속도 변경, TCI 목표), Cp·Ce·예측 BIS·주입 속도 그래프, Key values, 표로 보기, Rate Solver(정한 시점의 속도, 초과 없는 부하 용량, 구간별 속도표), Combined(약물별 작은 그래프). 표시 시간 15분–12시간.
+  - 계산은 모두 Python 모델이 하고(`POST /api/simulate`, `/api/plan`, `GET /api/meta`), 화면은 그리기만 합니다. 두 요청은 펌프 객체를 찾기 전에 답하며 `tci_pkpd.py`는 펌프 코드를 import하지 않습니다. 외부 요청·CDN 없음.
+  - 주사기 펌프 한 대 조건을 반영: 펌프로 주는 bolus는 bolus 속도로 시간이 걸리고 유지 주입은 그 뒤에 시작, `--max-rate`를 넘는 속도는 거부, TCI 목표 모드는 10초 주기와 AS50 속도 눈금.
+  - 화면 구성과 Rate Solver의 문제 설정은 같은 저자의 TIVA PK Simulator v3.4를 따랐습니다(`NOTICE.md` 5절). 그 페이지의 계산 엔진, BIS 식, Chart.js, Perplexity 스크립트는 가져오지 않았습니다.
+- **예측 BIS (`tci/tci_pd.py`, F2의 「PD Model」, `--pd auto`):** 기본은 끔. 켜면 농도 그래프 아래 BIS 그래프, 수치 패널 「BIS 예측 (모델)」·「BIS 효과처」 줄, CSV 마지막 열 `bis_pred`, F9·F11 기록과 기록지 CSV의 `bis_pred`.
+  - `propofol:eleveld2018-bis` (Eleveld 2018, PMID 29661412, Table 3): `propofol:eleveld`와만.
+  - `remimazolam:eleveld2025-bis` (Eleveld 2025, PMID 40312166, Table 1): 대사체 CNS7054의 경쟁 포함. `remimazolam:eleveld-paper`, `remimazolam:eleveld`와만.
+  - PK 파라미터를 직접 고친 설정에는 쓸 수 없습니다. 수치 적분 없이 닫힌 식으로 계산합니다.
+- **`remimazolam:eleveld-paper`:** Eleveld 2025 p. 211의 TCI용 단순식 그대로(체중 기준, 「Opioid 병용」 항: F2 체크 또는 `--opioids`). F2 remimazolam 목록의 기본값이 됩니다.
+- **`remimazolam:zhou`:** Zhou 2020 (PMID 32585566). 시뮬레이터의 비교 곡선 전용이고 펌프 모델로는 거부합니다.
+- `docs/pkpd-model-verification.md`: 추가한 값의 논문 표·쪽, 확인 수준(원문 확인 / 2차 확인 / 가정), 가져오지 않은 값.
+- `tci/test_pkpd.py`: 243개 항목(논문식 계수, Zhou 값, PD 식, 닫힌 식과 Runge–Kutta 비교, 시뮬레이터·Rate Solver, 펌프와의 분리, 화면의 외부 주소 유무).
+
+### 바뀜
+- `remimazolam:eleveld`의 이름표가 「Remimazolam Eleveld 2025 (FFM 기준)」으로 바뀌었습니다. 계산 값은 그대로이고(stanpumpR 이식본, FauxTCI 픽스처와 일치) `--backend stanpumpr`는 계속 이 모델을 씁니다. `--model remimazolam:eleveld`로 시작하던 명령은 그대로 동작합니다.
+- 펌프별 CSV에 마지막 열 `bis_pred`가 추가됐습니다(PD Model을 끄면 빈칸). 기존 열의 순서는 그대로입니다.
+- 상태 화면 제목 줄에 「F3 시뮬레이터」 버튼, F2에 「PD Model」과 「Opioid 병용」, F12 기록 표에 「BIS 예측」 열.
+
+### 알아 둘 점
+- **Eleveld 2018의 γ:** 논문의 Table 3 표기와 p. 948 식이 서로 반대라는 것을 2차 자료로 확인했고 원문·보충자료는 아직 직접 보지 못했습니다. Table 3 표기(Ce50 아래 1.89, 위 1.47)를 따랐습니다. 두 방식의 차이는 최대 약 5 BIS입니다.
+- **Propofol의 Ce와 BIS 효과처:** 펌프의 `propofol:eleveld`는 tPeak 1.6분으로 ke0를 구하고(stanpumpR 방식), 논문의 BIS 효과처는 ke0 0.146/분입니다. 그래서 Ce가 목표에 닿은 뒤에도 예측 BIS는 천천히 내려갑니다.
+- Eleveld 2018과 Zhou 2020은 원문 PDF를 열지 못해 논문 표를 옮긴 독립 자료들로 확인했습니다(`docs/pkpd-model-verification.md` 9절).
+
+### 시험
+- `test_pkpd.py` ALL OK(243), `test_tci_engine.py` ALL OK, `test_idle_alarm.py` ALL IDLE CHECKS OK.
+- 가상 펌프(`--sim`): propofol Eleveld + 예측 BIS 20분, 펌프 2대(remimazolam 논문식 + opioid 병용 + 예측 BIS, remifentanil Minto) 15분 정상 종료. `--backend stanpumpr`에 논문식 모델, `--model remimazolam:zhou`, 맞지 않는 `--pd`·`--opioids`는 시작 전에 거부.
+- 헤드리스 Chrome으로 상태 화면과 시뮬레이터의 모든 탭을 밝은·어두운 화면에서 확인: 콘솔 오류 없음, 외부 요청 없음.
+- 아직: 실제 펌프에서 예측 BIS를 켠 물 시험(펌프에 보내는 명령은 그대로라 통신에는 영향이 없을 것으로 봄), 실제 Mac·Windows·Linux 설치본.
+
 ## [0.8.0] - 2026-12-11
 
 Mac에서도 한 줄로 설치하고 Launchpad·Dock에서 누르면 바로 뜨게 한 판입니다. 펌프 제어와 TCI 계산은 바뀌지 않았습니다.

@@ -36,8 +36,11 @@
 | `tci_engine.py` | stanpumpR TCI API 계산의 Python 이식본 (Shafer–Gregg 1992, PMID 1629794) |
 | `tci_pk.py` | 약물 모델과 PK 계산(고유값, 계수, tPeak에서 ke0 구하기) |
 | `status.html` | 상태 화면 |
+| `tci_pd.py` | 예측 BIS(PD) 모델: propofol Eleveld 2018, remimazolam Eleveld 2025 + 대사체 CNS7054. 화면 표시와 로그 전용 |
+| `tci_pkpd.py` + `pkpd.html` | PK/PD 시뮬레이터(F3)의 계산과 화면. 계산 전용이며 펌프 쪽 코드를 import하지 않음 |
 | `sim_as50.py` | 시뮬레이션 펌프 (하드웨어 없이 시험할 때) |
 | `test_tci_engine.py` + `fixtures/` | stanpumpR가 직접 낸 결과와 비교하는 검증 테스트 (FauxTCI 픽스처, MIT, © Steven L. Shafer) |
+| `test_pkpd.py` | 논문식 remimazolam 모델, 예측 BIS, 시뮬레이터·Rate Solver, 펌프와의 분리, 화면의 외부 주소 유무 확인 (마지막 줄 ALL OK) |
 | `test_idle_alarm.py` | 대기 알람(PUMP IS IDLE), STOP 뒤 RUNNING 지연, fail-safe 무응답, 속도 변경 때 흐름 끊김에 대한 TVI 맞추기를 가상 펌프로 확인 (몇 분, 마지막 줄 ALL IDLE CHECKS OK) |
 | `run_bench.command` | 실기 물 시험 실행기: Finder에서 더블클릭하면 Terminal 창(펌프 통신)과 상태 화면이 함께 뜸 |
 | `install_launcher.command` | 위 실행기를 누르는 버튼 앱 `~/Applications/AS50 TCI 실행.app`을 만듦(Dock에 끌어다 두면 한 번 클릭으로 실행). 이미 실행 중이면 창만 앞으로 가져옴. 폴더를 옮기면 다시 실행 |
@@ -55,15 +58,19 @@
 | `propofol:eleveld` | Eleveld 2018, tPeak 1.6분 | Br J Anaesth 2018;120:942, PMID 29661412 (stanpumpR 기본) |
 | `remifentanil:eleveld` | Eleveld 2017. BMI ≥30이고 18세 이상이면 Kim 2017 | PMID 28509794, 28509796 (stanpumpR 기본) |
 | `sufentanil:gepts` | Gepts 1995, tPeak 5.6분 | PMID 8533912 |
-| `remimazolam:eleveld` | Eleveld 2025, ke0 0.298/분 | PMID 40312166 |
+| `remimazolam:eleveld-paper` | Eleveld 2025 **논문식**(p. 211 단순식, 체중 기준, opioid 병용 항). remimazolam 기본값 | Br J Anaesth 2025;135:206, PMID 40312166, PMC12597572 |
+| `remimazolam:eleveld` | Eleveld 2025, ke0 0.298/분. stanpumpR 이식본(FFM 기준, opioid 항 없음). `--backend stanpumpr`가 쓰는 모델 | PMID 40312166 |
 | `propofol:schnider` | Schnider 1998, ke0 0.456/분 고정 (상용 펌프 방식) | PMID 9605675, ke0: Schnider 1999 PMID 10360845 |
 | `propofol:schnider-tpeak` | Schnider 1998, 환자마다 tPeak 1.6분에서 ke0 계산 (STANPUMP/stanpumpR 방식) | 두 방식의 차이: Absalom 2009 PMID 19520702 |
 | `propofol:marsh` | modified Marsh: Marsh 약동학에 ke0 1.21/분 (tPeak 1.6분) | Marsh 1991 PMID 1859758. 미세상수는 Miller 10판 Table 23.6, ke0는 Struys 2000 (PMID 10691226) |
 | `propofol:marsh-diprifusor` | Marsh 원형(Diprifusor, 아산펌프 [Marsh]): 같은 약동학에 ke0 0.26/분 (tPeak 3.92분) | Miller 10판 Table 23.6, 노규정 3판 p.356 Table 9, 아산펌프 `1% LCT propofol.ini` |
 | `remifentanil:minto` | Minto 1997, ke0 = 0.595 − 0.007(나이−40) | PMID 9009935 |
 | `remimazolam:schuttler` | Schüttler 2020 (아산펌프 [Schuttler-Eisenried]): V1 4.7 L/75 kg, V2 14.5 L, V3 15.5 L, CL 1.14 / 1.04 / 0.19 L/min, ke0 0.27/분 | PMID 31972655. 계수는 아산펌프 `Remimazolam.ini`, V1은 Miller 10판 Table 23.4 |
+| `remimazolam:zhou` | Zhou 2020. **시뮬레이터(F3) 비교 곡선 전용**, 펌프 설정에는 나오지 않음. keo 8.08/h는 BIS 효과처 | J Clin Anesth 2020;66:109899, PMID 32585566 (전문은 직접 확인 못 함) |
 
 아산펌프가 modified Marsh, Schnider, Eleveld를 쓴다는 근거는 Yi 2019 (Acta Anaesthesiol Scand, PMID 30690713)입니다.
+
+Remimazolam의 두 Eleveld 키는 기준 환자(70 kg, 170 cm, 35세 남성)에서 같고, 그 밖에서는 청소율이 달라집니다. 논문식 ÷ FFM 기준이 보통 1.1 안팎이고(예: 60 kg·160 cm·65세 여성 1.17 대 1.02 L/min), 마르고 키 큰 남성(60 kg·180 cm)에서는 0.92, 고도 비만 여성(120 kg·170 cm)에서는 1.41까지 벌어집니다. 각 값의 출처와 확인 수준은 [`../docs/pkpd-model-verification.md`](../docs/pkpd-model-verification.md)에 있습니다.
 
 Marsh와 Schüttler에 대해 알아 둘 점:
 
@@ -125,7 +132,8 @@ cd as50_tci/tci                          # 압축을 푼 위치
 
 | 키 | 동작 |
 |---|---|
-| F2 | Drug Information: 환자(ID, 나이, 성별, 체중, 키, 혈청 크레아티닌은 기록용), 펌프별 약물, Inf.Regimen(effect/plasma), PK 모델, PK 파라미터(V1, k10, k12, k13, k21, k31, ke0; 고치면 "사용자 수정"), ke0 adjust by tpeak(Tpeak_obs에서 ke0 계산), Tpeak_calc, 목표, Cp_max, 주사기 종류·크기·농도, Vol.Present, Ce_awake, 부피 상한(시작 옵션 `--max-volume` 이하로만), Save/Load Profile(브라우저에 저장). TCI가 돌고 있으면 적용하지 않습니다(F6/F7 후). 이미 투여한 기록이 있으면 약물은 바꿀 수 없습니다(F8 새 증례). |
+| F2 | Drug Information: 환자(ID, 나이, 성별, 체중, 키, 혈청 크레아티닌은 기록용), 펌프별 약물, Inf.Regimen(effect/plasma), PK 모델, Opioid 병용(remimazolam 논문식에서만), PD Model(예측 BIS, 기본 None), PK 파라미터(V1, k10, k12, k13, k21, k31, ke0; 고치면 "사용자 수정"), ke0 adjust by tpeak(Tpeak_obs에서 ke0 계산), Tpeak_calc, 목표, Cp_max, 주사기 종류·크기·농도, Vol.Present, Ce_awake, 부피 상한(시작 옵션 `--max-volume` 이하로만), Save/Load Profile(브라우저에 저장). TCI가 돌고 있으면 적용하지 않습니다(F6/F7 후). 이미 투여한 기록이 있으면 약물은 바꿀 수 없습니다(F8 새 증례). |
+| F3 / 「F3 시뮬레이터」 | PK/PD 시뮬레이터를 새 창으로 엶(선택한 펌프의 환자·약물·모델·농도를 가져감). 계산 전용이라 펌프는 움직이지 않음 |
 | F4 | 펌프 1/2 전환 (펌프 머리줄을 눌러도 됨). 키와 버튼은 선택한 펌프에 적용 |
 | F5 | 시작(준비해 둔 목표로) 또는 일시정지에서 재개 |
 | F6 | 일시정지: 펌프를 멈추고 목표는 유지. 모델 농도는 계속 계산 |
@@ -159,6 +167,30 @@ Mac에서 F키를 쓰려면 fn을 같이 누르거나 시스템 설정 › 키�
 | `p 2` | 펌프 2 선택 |
 | `s` | 상세 상태 보기 |
 | `q` | 종료 (펌프 정지) |
+
+### PK/PD 시뮬레이터 (F3)와 예측 BIS
+
+**시뮬레이터.** F3 또는 화면 위 「F3 시뮬레이터」를 누르면 `/pkpd`가 새 창으로 열립니다. 「계산 전용 · 펌프를 움직이지 않습니다」라고 표시되며, 실제로 `/api/simulate`와 `/api/plan` 두 요청만 보냅니다. 이 둘은 펌프 객체를 찾기 전에 답하고, 계산 모듈(`tci_pkpd.py`)은 펌프 코드를 import하지 않습니다. 곡선은 모두 이 프로그램의 Python 모델(`tci_pk`, `tci_engine`, `tci_pd`)이 계산하고 화면은 그리기만 합니다.
+
+- 위쪽 환자 값(나이, 성별, 체중, 키)과 표시 시간(15분–12시간)은 모든 탭에 같이 적용됩니다.
+- **약물 탭(Propofol, Remifentanil, Remimazolam, Sufentanil):** PK 모델 A(실선)와 비교 모델 B(점선), 투여 계획(연속 주입 / Bolus / Bolus + 주입 / 속도 변경 / TCI 목표), Cp·Ce 그래프, 예측 BIS(모델 A가 PD 모델을 가질 때), 주입 속도, Key values, 파라미터와 출처, 「표로 보기」.
+- **Rate Solver:** ① 정한 시점(또는 정상 상태)에 목표가 되는 속도, ② 목표를 넘지 않는 가장 큰 부하 용량과 유지 속도, ③ 구간 끝마다 목표로 돌아오는 단계별 속도표. 「탭에 적용해 곡선 보기」는 시뮬레이터의 투여 계획만 바꿉니다.
+- **Combined:** 고른 약물의 곡선을 약물마다 따로 작은 그래프로 나란히 그립니다(단위가 달라 축을 합치지 않음). 약물 사이의 상승 작용은 계산하지 않습니다.
+- **주사기 펌프 한 대라는 조건:** 「펌프로 투여」하는 bolus는 bolus 속도(mL/hr)로 그만큼의 시간이 걸리고 유지 주입은 bolus가 끝난 뒤 시작합니다. `--max-rate`(기본 438 mL/hr)를 넘는 속도는 거부합니다. TCI 목표 모드는 컨트롤러와 같은 10초 주기·AS50 속도 눈금으로 계산합니다.
+- 화면 구성과 Rate Solver의 문제 설정은 같은 저자의 TIVA PK Simulator v3.4(Anesthesia-PKPD-Common-drug)를 따랐습니다. 그 페이지의 계산 엔진과 BIS 식은 가져오지 않았습니다.
+
+**예측 BIS (PD Model).** F2의 「PD Model」 또는 `--pd auto`로 켭니다(기본은 끔). 켜면 농도 그래프 아래에 예측 BIS 그래프, 수치 패널에 「BIS 예측 (모델)」 줄이 생기고, CSV 마지막 열 `bis_pred`와 F9·F11 기록에 같이 남습니다. F9로 적은 실제 BIS는 같은 그래프에 점으로 겹쳐 보입니다.
+
+| PD 모델 | 같이 쓰는 PK 모델 | 식 |
+|---|---|---|
+| `propofol:eleveld2018-bis` | `propofol:eleveld` | Ce50 3.08·exp(−0.00635(나이−35)), BIS ke0 0.146·(체중/70)^−0.25 /분, 기저 93.0, γ 1.89(Ce<Ce50)/1.47(Ce>Ce50), 지연 15+exp(0.0517·나이)초 |
+| `remimazolam:eleveld2025-bis` | `remimazolam:eleveld-paper`, `remimazolam:eleveld` | BIS ke0 0.145·exp(−0.0106(나이−35)) /분, Ce50 0.982·exp(−0.0164(나이−35)), 기저 93.7, 대사체 CNS7054가 Ca50 8.41 µg/mL로 경쟁, 지연 15초 |
+
+- **표시 전용입니다.** 펌프에 보내는 속도는 예측 BIS를 보지 않습니다. 집단 모델의 전형적 예측이지 측정값이 아닙니다.
+- **BIS 효과처는 TCI의 Ce와 다릅니다.** PD 모델은 자기 ke0를 따로 갖습니다. Propofol Eleveld는 펌프의 Ce가 tPeak 1.6분 기준이라 2분 안에 목표에 닿지만, BIS 효과처(ke0 0.146 /분)는 10분 넘게 걸려 따라옵니다. 수치 패널의 「BIS 효과처」가 이 값입니다.
+- **Opioid 병용(`--opioids`, F2):** remimazolam 논문식에서만. 청소율 × exp(−0.139)이고, 예측 BIS의 대사체 청소율에도 논문의 opioid 항이 들어갑니다.
+- PD 모델은 자기 PK 모델과만 쓸 수 있고, PK 파라미터를 직접 고친 설정에는 쓸 수 없습니다.
+- Eleveld 2018의 γ는 논문 안에서 표와 식이 서로 반대로 적혀 있어 Table 3 표기를 따랐습니다(두 방식의 차이 최대 약 5 BIS). 자세한 내용과 아직 원문으로 확인하지 못한 항목은 [`../docs/pkpd-model-verification.md`](../docs/pkpd-model-verification.md).
 
 ## 3. 실제 AS50 물 시험 (처음 할 때 순서)
 
@@ -269,5 +301,7 @@ python3 tci_as50.py --sim --backend stanpumpr --model propofol:eleveld --target 
 - **라이선스:** stanpumpR(MIT, © 2019-2026 Steven L. Shafer and contributors)와 FauxTCI가 MIT라서 이 저장소도 MIT입니다. 원문과 자세한 출처는 `../NOTICE.md`.
 - **화면 UI/UX:** 상태 화면의 배치(펌프별 그래프, 오른쪽 수치 패널, 아래 단축키 도구막대)와 F키·Ctrl 단축키 구조는 아산펌프 2.1.5에서 차용했습니다. 인터페이스만 참고했고 아산펌프의 코드·그림·설정 파일은 쓰지 않았습니다.
 - **아산펌프 모델:** 아산펌프 2.1.5 `Setting/1% LCT propofol.ini`, `Remimazolam.ini`; Miller's Anesthesia 10판 Ch23 Table 23.4(p.644), Table 23.6(p.660); 노규정, 약동학 수식과 목표농도조절주입 3판 p.356 Table 9; Schüttler J et al. Anesthesiology 2020;132:636-651, https://doi.org/10.1097/ALN.0000000000003103 (PubMed 초록).
+- **Remimazolam 논문식, 예측 BIS:** Eleveld DJ et al., Br J Anaesth 2025;135(1):206-217, doi 10.1016/j.bja.2025.02.038, PMID 40312166 (PMC12597572): p. 211, Table 1. Eleveld DJ et al., Br J Anaesth 2018;120(5):942-959, doi 10.1016/j.bja.2018.01.018, PMID 29661412: Table 3, p. 948. Zhou J et al., J Clin Anesth 2020;66:109899, doi 10.1016/j.jclinane.2020.109899, PMID 32585566: Table 2–3. 확인 수준은 `../docs/pkpd-model-verification.md`.
+- **시뮬레이터 화면 구성:** 같은 저자의 TIVA PK Simulator v3.4 (https://github.com/slrmwm/Anesthesia-PKPD-Common-drug). `../NOTICE.md` 5절.
 - **AS50 프로토콜:** Auto Syringe AS50 Programmer's Manual AS3AB3008 Rev.0 (`../as50.py` 참조).
 - **AS50 대기 알람·설정:** Auto Syringe AS50 Operator's Manual 07-19-B3-430 (p.19, 58, 61, 65, 78, 81); Service Manual AS3AB3001 Rev.A §8.2–8.6 (p.8-1–8-21).

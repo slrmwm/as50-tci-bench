@@ -56,6 +56,13 @@ Copyright (c) 2026 Steven L. Shafer
 
 통신 규약과 알람 처리는 Programmer's Manual AS3AB3008, Operator's Manual 07-19-B3-430, Service Manual AS3AB3001의 쪽수를 근거로 적었습니다. **매뉴얼 원문은 Baxter Healthcare Corporation의 저작물이며 MIT 라이선스 대상이 아니므로 이 저장소에 싣지 않습니다.** 쪽수만 인용합니다.
 
+## 5. TIVA PK Simulator v3.4 (시뮬레이터 화면 구성·Rate Solver)
+
+- 저장소: https://github.com/slrmwm/Anesthesia-PKPD-Common-drug (이 저장소와 같은 저자 Juseok Oh의 작업. 파일 머리말에 「Created with Perplexity Computer」라고 적혀 있음). 별도 라이선스 파일이 없는 저장소이며, 저자 본인이 이 저장소에 MIT로 다시 싣는 것입니다.
+- **따른 것:** `tci/pkpd.html`의 화면 구성(약물 탭, 투여 방식, 모델 A/B 겹쳐 보기, BIS 패널, Rate Solver, Combined)과 `tci/tci_pkpd.py`의 Rate Solver 세 가지 문제 설정(정한 시점의 속도, 초과 없는 부하 용량, 구간별 속도표).
+- **가져오지 않은 것:** 그 페이지의 JavaScript 계산 엔진, BIS 식(propofol Ce50 2.01, remimazolam Emax 56.7: 원 논문 값이 아니어서 제외), Chart.js(CDN), 「Created with Perplexity」 인라인 편집·화면 캡처 스크립트. 시뮬레이터의 곡선은 모두 `tci_pk.py`, `tci_engine.py`, `tci_pd.py`가 계산하고, 화면은 외부 요청 없이 새로 그렸습니다.
+- 추가한 모델 값의 논문 근거와 확인 수준: [`docs/pkpd-model-verification.md`](docs/pkpd-model-verification.md).
+
 ## 상표와 관계
 
 Baxter, Auto Syringe, AS50은 각 소유자의 상표입니다. 이 프로젝트는 Baxter, stanpumpR·FauxTCI 저자, 아산펌프 개발진과 관계가 없고 이들의 보증을 받지 않았습니다.

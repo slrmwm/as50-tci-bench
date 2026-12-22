@@ -18,7 +18,7 @@
   --bg: #f1f5f9; --panel: #ffffff; --panel-2: #f8fafc; --press: #e2e8f0;
   --ink: #0f172a; --ink-2: #334155; --muted: #475569; --line: #cbd5e1; --grid: #e2e8f0; --chart: #ffffff;
   --accent: #0e7490; --on-accent: #ffffff; --accent-soft: #ecfeff; --ring: #0e7490;
-  --cp: #2563eb; --ce: #dc2626; --tgt: #0f172a; --rate: #059669; --tvi: #7c3aed; --model: #b45309; --ev: #7c3aed; --awake: #b45309;
+  --cp: #2563eb; --ce: #dc2626; --tgt: #0f172a; --rate: #059669; --tvi: #7c3aed; --model: #b45309; --ev: #7c3aed; --awake: #b45309; --bis: #0e7490;
   --ok: #15803d; --ok-bg: #dcfce7; --ok-ink: #166534;
   --warn-bg: #fef3c7; --warn-ink: #92400e; --warn-line: #d97706;
   --bad-bg: #fee2e2; --bad-ink: #991b1b; --bad-line: #dc2626; --danger: #b91c1c;
@@ -29,7 +29,7 @@
     --bg: #0b1220; --panel: #161f30; --panel-2: #1e293b; --press: #2a3650;
     --ink: #f1f5f9; --ink-2: #cbd5e1; --muted: #94a3b8; --line: #334155; --grid: #253145; --chart: #111a2a;
     --accent: #22d3ee; --on-accent: #0f172a; --accent-soft: #0c2a33; --ring: #22d3ee;
-    --cp: #60a5fa; --ce: #f87171; --tgt: #e2e8f0; --rate: #34d399; --tvi: #a78bfa; --model: #fbbf24; --ev: #a78bfa; --awake: #fbbf24;
+    --cp: #60a5fa; --ce: #f87171; --tgt: #e2e8f0; --rate: #34d399; --tvi: #a78bfa; --model: #fbbf24; --ev: #a78bfa; --awake: #fbbf24; --bis: #22d3ee;
     --ok: #4ade80; --ok-bg: #052e16; --ok-ink: #86efac;
     --warn-bg: #422006; --warn-ink: #fcd34d; --warn-line: #b45309;
     --bad-bg: #450a0a; --bad-ink: #fca5a5; --bad-line: #ef4444; --danger: #b91c1c;
@@ -61,6 +61,8 @@ svg.ic { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor
 .titlebar .chip.sim { color: var(--warn-ink); background: var(--warn-bg); border-color: transparent; }
 .titlebar .addp { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; min-height: 30px; padding: 3px 12px; border-color: var(--accent); color: var(--accent); background: var(--panel); font-weight: 650; }
 .titlebar .addp svg.ic { width: 16px; height: 16px; }
+.titlebar .simbtn + .addp { margin-left: 0; }
+.phaseline.pdline { box-shadow: inset 4px 0 0 var(--bis); }
 
 /* pump area */
 #pumps { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px; overflow: auto; }
@@ -85,7 +87,7 @@ svg.ic { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor
 
 /* charts */
 .chartbox { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); padding: 6px 8px 4px; display: flex; flex-direction: column; min-height: 0; box-shadow: var(--shadow); }
-.chartbox.conc { flex: 3; } .chartbox.rate { flex: 1.4; }
+.chartbox.conc { flex: 3; } .chartbox.rate { flex: 1.4; } .chartbox.bis { flex: 1.3; }
 .chartbox .lg { display: flex; gap: 6px 14px; font-size: 12.5px; color: var(--ink-2); padding: 0 4px 4px; flex-wrap: wrap; align-items: center; }
 .chartbox .lg > span { display: inline-flex; align-items: center; }
 .chartbox .lg .u { color: var(--muted); }
@@ -249,7 +251,7 @@ button.msgbox:hover { border-color: var(--line); background: var(--panel-2); }
 </head>
 <body>
 <div class="banner">BENCH / WATER ONLY — 환자 연결 금지 · NOT FOR PATIENT USE</div>
-<div class="titlebar"><b>AS50 TCI</b><span id="tVer" class="info"></span><span id="tMode" class="mode"></span><span id="tConn" class="conn"></span><span id="tPump" class="conn"></span><span id="tInfo" class="info"></span><button class="addp" id="addPump" style="display:none"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>펌프 2 연결</button></div>
+<div class="titlebar"><b>AS50 TCI</b><span id="tVer" class="info"></span><span id="tMode" class="mode"></span><span id="tConn" class="conn"></span><span id="tPump" class="conn"></span><span id="tInfo" class="info"></span><button class="addp simbtn" id="simBtn" type="button" title="F3 · PK/PD 시뮬레이터를 새 창으로 엽니다 (계산 전용: 펌프를 움직이지 않습니다)">F3 시뮬레이터</button><button class="addp" id="addPump" style="display:none"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>펌프 2 연결</button></div>
 <div id="pumps"></div>
 <section class="logpanel" id="logPanel" hidden aria-label="터미널 기록">
   <div class="lph"><b>터미널 기록</b><span class="hint" id="lpHint">터미널 창에 나온 알림·경고·명령 결과 · F10 또는 Esc로 닫기</span><button id="lpClose" type="button">닫기</button></div>
@@ -426,12 +428,14 @@ function buildPumps() {
       <div class="faultbar" id="fb${i}" role="alert"></div>
       <div class="resbar" id="rb${i}" role="status"><span id="rbT${i}"></span><button id="rbB${i}" title="RESETMODE: 펌프에 남은 속도·VTBI·TVI 지우기 (Programmer's p.29)">펌프 초기화</button></div>
       <div class="chartbox conc"><div class="lg"><span><i class="sw" style="--c:var(--cp)"></i>Plasma (Cp)</span><span><i class="sw" style="--c:var(--ce)"></i>Effect site (Ce)</span><span><i class="sw dash" style="--c:var(--tgt)"></i>Target</span><span><i class="sw dashdot" style="--c:var(--awake)"></i>Ce_awake</span><span><i class="sw dot"></i>지금 멈출 때 예측</span><span class="u" id="yu${i}"></span><span class="win" id="win${i}" role="group" aria-label="그래프 시간 범위"></span></div><div class="cv"><canvas id="cc${i}" role="img" aria-label="Pump${i + 1} 농도 그래프: Cp, Ce, Target, Ce_awake"></canvas></div></div>
+      <div class="chartbox bis" id="bx${i}" style="display:none"><div class="lg"><span><i class="sw" style="--c:var(--bis)"></i>BIS 예측 (모델, 표시 전용)</span><span><i class="sw dot"></i>F9로 적은 BIS</span><span class="u" id="bxU${i}"></span></div><div class="cv"><canvas id="cb${i}" role="img" aria-label="Pump${i + 1} 예측 BIS 그래프"></canvas></div></div>
       <div class="chartbox rate"><div class="lg"><span><i class="sw" style="--c:var(--rate)"></i>Pump rate (mL/h)</span></div><div class="cv"><canvas id="cr${i}" role="img" aria-label="Pump${i + 1} 주입 속도 그래프"></canvas></div></div>
     </div>
     <div class="side">
       <div class="t w big ln" style="--c:var(--tgt)"><div class="k"><span id="tgK${i}">Target</span><span id="tgU${i}"></span></div><div class="v" id="tg${i}">–</div><div class="s" id="tgS${i}"></div></div>
       <div class="t w big ln" style="--c:var(--ce)"><div class="k"><span>Ce</span><span id="ceU${i}"></span></div><div class="v" id="ce${i}" style="color:var(--ce)">–</div><div class="s" id="ceS${i}"></div></div>
       <div class="t w big ln" style="--c:var(--cp)"><div class="k"><span>Cp</span><span id="cpU${i}"></span></div><div class="v" id="cp${i}" style="color:var(--cp)">–</div><div class="s" id="cpS${i}"></div></div>
+      <div class="phaseline pdline" id="bpT${i}" style="display:none" title="집단 모델의 전형적 예측값입니다. 속도 계산에는 쓰이지 않습니다."><span><span class="lbl">BIS 예측 (모델)</span><span id="bp${i}">–</span></span><span class="lbl" id="bpS${i}" style="margin:0"></span></div>
       <div class="phaseline"><span><span class="lbl">단계</span><span id="phA${i}">–</span></span><span><span class="lbl">다음 계산</span><span id="phB${i}">–</span></span></div>
       <div class="t ln" style="--c:var(--rate)"><div class="k"><span>Pump Rate</span><span>mL/h</span></div><div class="v" id="pr${i}" style="color:var(--rate)">–</div><div class="s" id="prS${i}"></div></div>
       <div class="t"><div class="k"><span>Inf.Rate</span><span id="irU${i}"></span></div><div class="v" id="ir${i}">–</div><div class="s"></div></div>
@@ -451,7 +455,7 @@ function buildPumps() {
     if ($("rm" + i)) $("rm" + i).onclick = (e) => { e.stopPropagation(); removePump(i); };
   });
   // slide the pointer (mouse, trackpad, finger) over a chart: crosshair + values at that time on both charts
-  D.pumps.forEach((p, i) => ["cc", "cr"].forEach(id => {
+  D.pumps.forEach((p, i) => ["cc", "cr", "cb"].forEach(id => {
     const cv = $(id + i);
     const move = (e) => {
       const m = cv._m; if (!m) return;
@@ -682,6 +686,13 @@ function drawPump(i, P) {
        hlines: [{y: P.ceAwake, color: css("--awake"), label: `Ce_awake ${fmt(P.ceAwake)}`}]});
   chart($("cr" + i), [{pts: M(4).concat([[now, P.pump.rate]]), color: css("--rate"), step: true, name: "Rate"}],
         {xmin, xmax, now, hover, clock, unit: "mL/h", dec: 2});
+  if (P.pd) {                    // predicted BIS strip (tci_pd.py): shown only when a PD model is chosen in F2
+    const typed = (P.events || []).filter(e => e.bis !== undefined && e.bis !== null).map(e => [e.elapsed / 60, +e.bis]);
+    chart($("cb" + i), [
+      {pts: M(7).concat(P.bisPred === null || P.bisPred === undefined ? [] : [[now, P.bisPred]]), color: css("--bis"), name: "BIS 예측"},
+      {pts: typed, color: css("--ink-2"), width: 1.2, dash: [2, 3], name: "BIS 기록"},
+    ], {xmin, xmax, now, hover, clock, dec: 0, ymin: 100 / 1.12});
+  }
 }
 
 // ------------------------------------------------------------------ render
@@ -749,6 +760,15 @@ function renderPump(i, P) {
   $("tgS" + i).textContent = st === "idle" ? (tgt ? "F5로 시작" : "Ctrl+E / Ctrl+P로 목표") : (P.paused ? "일시정지 · F5 재개" : (P.target > P.upper ? `상한(${P.upper}) 초과` : ""));
   $("ce" + i).textContent = fmt(P.ce); $("cp" + i).textContent = fmt(P.cp);
   $("ceU" + i).textContent = u; $("cpU" + i).textContent = u;
+  const hasPd = !!P.pd;
+  if (($("bx" + i).style.display === "none") === hasPd) {      // PD model switched on or off in F2
+    $("bx" + i).style.display = hasPd ? "" : "none"; $("bpT" + i).style.display = hasPd ? "" : "none";
+  }
+  if (hasPd) {
+    $("bp" + i).textContent = P.bisPred === null || P.bisPred === undefined ? "–" : fmt(P.bisPred, 0);
+    $("bpS" + i).textContent = `BIS 효과처 ${fmt(P.cePd, 3)}${P.caMet === null || P.caMet === undefined ? "" : ` · CNS7054 ${fmt(P.caMet, 2)}`}`;
+    $("bxU" + i).textContent = `${P.pd.label} · ke0 ${fmt(P.pd.ke0, 3)}/min · Ce50 ${fmt(P.pd.ce50, 3)} ${u} · 지연 ${fmt(P.pd.lagS, 0)} s`;
+  }
   const pk = (P.prediction || {}).peakCe;
   $("ceS" + i).textContent = pk !== undefined && pk !== null ? `예측 피크 ${fmt(pk, 3)}` : "";
   $("cpS" + i).textContent = P.cpMax ? `Cp_max ${fmt(P.cpMax)}${P.cpMaxLimited ? " · 제한 중" : ""}` : "";
@@ -861,6 +881,7 @@ function act(a) {
   if (btn && btn.disabled) { say(`${btn.title}: 지금은 쓸 수 없습니다 (${STATE[st] || st})`, true); return; }
   switch (a) {
     case "f2": openDrug(); break;
+    case "sim": openSim(P); break;
     case "f4": setActive((active + 1) % D.pumps.length); break;
     case "start": run("/api/start"); break;
     case "pause": run("/api/pause"); break;
@@ -895,6 +916,15 @@ function act(a) {
   }
 }
 
+// ---- F3: the PK/PD simulator is a separate page (pkpd.html). It gets this pump's patient and
+// model in the address so that it opens on the same case; it cannot change anything here.
+function openSim(P) {
+  const c = (P && P.cfg) || {}, pt = c.patient || {};
+  const q = new URLSearchParams({age: pt.age ?? "", weight: pt.weight ?? "", height: pt.height ?? "", sex: pt.sex ?? "",
+    drug: c.drug ?? "", model: c.model ?? "", conc: c.conc ?? "", opioids: c.opioids ? "1" : ""});
+  window.open("/pkpd?" + q.toString(), "as50pkpd");
+}
+
 // ---- F2
 const PREFIX = (i) => `p${i}_`;
 function drugColumn(i) {
@@ -903,7 +933,8 @@ function drugColumn(i) {
     <label>Drug Name</label><select id="${id("drug")}"></select><span></span>
     <label>Inf.Regimen</label><select id="${id("site")}"><option value="effect">Effect</option><option value="plasma">Plasma</option></select><span></span>
     <label>PK Model</label><select id="${id("model")}"></select><span></span>
-    <label>PD Model</label><select disabled><option>None</option></select><span></span>
+    <label>PD Model</label><select id="${id("pd")}" title="예측 BIS: 표시와 기록에만 쓰고 속도 계산에는 쓰지 않습니다. 그 PK 모델과 함께 추정된 PD 모델만 고를 수 있습니다."></select><span></span>
+    <label id="${id("opl")}" style="display:none">Opioid 병용</label><label id="${id("opw")}" style="display:none"><input type="checkbox" id="${id("opioids")}"> 있음 (CL × 0.870)</label><span id="${id("ops")}" style="display:none"></span>
     <label>Pump</label><input type="text" readonly id="${id("pumpname")}"><span></span>
   </div></fieldset>
   <fieldset><legend>Pharmacokinetic Parameter <span class="badge" id="${id("edited")}" style="display:none">사용자 수정</span></legend><div class="fg2">
@@ -948,6 +979,7 @@ function fillColumn(i, c, P) {
   id("drug").innerHTML = Object.entries(m.drugs).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
   id("drug").value = c.drug;
   fillModels(i, c.drug); id("model").value = c.model;
+  fillPd(i, c.pd, !!c.opioids);
   id("site").value = c.site;
   id("pumpname").value = `Baxter AS50 (${P.port})`; id("port").value = P.port;
   id("maker").innerHTML = Object.entries(m.syringeMakers).map(([k, v]) => `<option value="${k}">${v} (${k})</option>`).join("");
@@ -962,8 +994,10 @@ function fillColumn(i, c, P) {
   F2.custom[i] = !!c.custom;
   id("tpchk").checked = !!c.tpeakAdjust; id("tpo").disabled = !c.tpeakAdjust; id("tpo").value = c.tpeakAdjust ?? (P.model.tPeak ? (+P.model.tPeak).toFixed(2) : "");
   fillParams(i, P.model);
-  id("drug").onchange = () => { const d = id("drug").value; fillModels(i, d); id("conc").value = m.defaultConc[d]; id("awake").value = m.defaultCeAwake[d]; id("target").value = ""; units(i, d); F2.custom[i] = false; preview(i); };
-  id("model").onchange = () => { F2.custom[i] = false; preview(i); };
+  id("drug").onchange = () => { const d = id("drug").value; fillModels(i, d); fillPd(i, null, false); id("conc").value = m.defaultConc[d]; id("awake").value = m.defaultCeAwake[d]; id("target").value = ""; units(i, d); F2.custom[i] = false; preview(i); };
+  id("model").onchange = () => { F2.custom[i] = false; fillPd(i, id("pd").value, id("opioids").checked); preview(i); };
+  id("pd").onchange = () => preview(i);
+  id("opioids").onchange = () => { F2.custom[i] = false; preview(i); };
   id("tpchk").onchange = () => { id("tpo").disabled = !id("tpchk").checked; preview(i); };
   id("tpo").onchange = () => preview(i);
   id("reset").onclick = () => { F2.custom[i] = false; id("tpchk").checked = false; id("tpo").disabled = true; preview(i); };
@@ -971,7 +1005,16 @@ function fillColumn(i, c, P) {
 }
 function fillModels(i, drug) {
   const sel = $(PREFIX(i) + "model");
-  sel.innerHTML = D.meta.models.filter(x => x.drug === drug).map(x => `<option value="${x.key}">${esc(x.label)}${x.group === "latest" ? " · stanpumpR" : ""}</option>`).join("");
+  sel.innerHTML = D.meta.models.filter(x => x.drug === drug && !x.simOnly).map(x => `<option value="${x.key}">${esc(x.label)}${x.group === "latest" ? " · stanpumpR" : ""}</option>`).join("");
+}
+function fillPd(i, want, opioids) {     // PD models that belong to the chosen PK model; the opioid switch where the model has one
+  const id = (k) => $(PREFIX(i) + k), mm = D.meta.models.find(x => x.key === id("model").value) || {};
+  const keys = mm.pd || [];
+  id("pd").innerHTML = `<option value="">None</option>` + (D.meta.pdModels || []).filter(x => keys.includes(x.key)).map(x => `<option value="${x.key}">${esc(x.label)}</option>`).join("");
+  id("pd").value = keys.includes(want) ? want : "";
+  id("pd").disabled = !keys.length;
+  for (const k of ["opl", "opw", "ops"]) id(k).style.display = mm.opioids ? "" : "none";
+  id("opioids").checked = !!mm.opioids && !!opioids;
 }
 function units(i, drug) {
   const u = D.meta.units[drug], mu = D.meta.massUnits[drug], id = (k) => $(PREFIX(i) + k);
@@ -996,6 +1039,7 @@ function gather(i) {
     target: num(id("target")), cpMax: num(id("cpmax")), ceAwake: num(id("awake")), conc: num(id("conc")),
     volPresent: num(id("vol")), maxVolume: num(id("maxvol")), syringe: `${id("maker").value},${id("size").value}`,
     custom: null, tpeakAdjust: id("tpchk").checked ? num(id("tpo")) : null,
+    pd: id("pd").value || null, opioids: id("opioids").checked,
   };
   if (F2.custom[i]) { c.custom = {}; for (const k of ["v1", "k10", "k12", "k13", "k21", "k31", "ke0"]) c.custom[k] = num(id(k)); }
   return c;
@@ -1080,7 +1124,7 @@ function openBis() {
   const ready = D.pumps.map((P, i) => [P, i]).filter(([P]) => P.ready && P.state !== "connecting");
   $("bisTime").textContent = new Date().toLocaleString();
   $("bisIn").value = ""; $("bisErr").textContent = "";
-  $("bisCe").textContent = ready.map(([P, i]) => `Pump${i + 1} ${P.drugName} Ce ${fmt(P.ce, 3)} ${P.units}`).join("\n");
+  $("bisCe").textContent = ready.map(([P, i]) => `Pump${i + 1} ${P.drugName} Ce ${fmt(P.ce, 3)} ${P.units}${P.pd && P.bisPred !== null && P.bisPred !== undefined ? ` · BIS 예측 ${fmt(P.bisPred, 0)}` : ""}`).join("\n");
   $("bisHint").textContent = (ready.length > 1 ? "두 펌프의 기록지에 같이 남깁니다(각 펌프의 Ce와 함께). " : "") +
     "모니터의 BIS 값을 넣고 Enter. 기록 순간의 모델 Cp·Ce·Target이 같이 저장되고 F12 표와 기록지 CSV에 나옵니다.";
   $("dlgBis").showModal(); $("bisIn").focus();
@@ -1155,8 +1199,8 @@ function renderHist() {
     const rows = [];
     D.pumps.forEach((P, i) => (P.events || []).forEach(e => rows.push([e.elapsed, `Pump${i + 1}`, e])));
     rows.sort((a, b) => a[0] - b[0]);
-    $("histBody").innerHTML = rows.length ? `<table class="h"><tr><th>시각</th><th>경과 (min)</th><th>펌프</th><th>이벤트</th><th>BIS</th><th>Ce (모델)</th><th>징후</th><th>약물</th><th>내용</th></tr>` +
-      rows.map(([el, pn, e]) => `<tr><td>${esc(e.t.slice(11, 19))}</td><td>${fmt(el / 60)}</td><td>${pn}</td><td>${esc(e.type || "")}</td><td><b>${e.bis === undefined || e.bis === null ? "" : +e.bis}</b></td><td>${e.ce === undefined ? "" : fmt(e.ce, 3)}</td><td>${esc(e.sign || "")}</td><td>${esc((e.drug || "") + (e.amount ? ` ${e.amount} ${e.unit || ""}` : ""))}</td><td>${esc(e.text || "")}</td></tr>`).join("") + "</table>" : "이벤트 없음 (F11로 기록)";
+    $("histBody").innerHTML = rows.length ? `<table class="h"><tr><th>시각</th><th>경과 (min)</th><th>펌프</th><th>이벤트</th><th>BIS</th><th>BIS 예측</th><th>Ce (모델)</th><th>징후</th><th>약물</th><th>내용</th></tr>` +
+      rows.map(([el, pn, e]) => `<tr><td>${esc(e.t.slice(11, 19))}</td><td>${fmt(el / 60)}</td><td>${pn}</td><td>${esc(e.type || "")}</td><td><b>${e.bis === undefined || e.bis === null ? "" : +e.bis}</b></td><td>${e.bis_pred === undefined || e.bis_pred === null ? "" : fmt(e.bis_pred, 0)}</td><td>${e.ce === undefined ? "" : fmt(e.ce, 3)}</td><td>${esc(e.sign || "")}</td><td>${esc((e.drug || "") + (e.amount ? ` ${e.amount} ${e.unit || ""}` : ""))}</td><td>${esc(e.text || "")}</td></tr>`).join("") + "</table>" : "이벤트 없음 (F11로 기록)";
   } else if (histTab === "log") {
     $("histBody").innerHTML = D.pumps.map((P, i) => `<h4>Pump${i + 1} · ${esc(P.logPath || "")}</h4><div class="log">${(P.log || []).map(l => `<div class="${l.level}">${esc(l.t.slice(11, 19))} ${esc(l.msg)}</div>`).join("")}</div>`).join("");
   } else {
@@ -1171,7 +1215,7 @@ document.querySelectorAll("#dlgHist .tabs button").forEach(b => b.onclick = () =
 $("histClose").onclick = () => $("dlgHist").close();
 
 // ------------------------------------------------------------------ keys
-const KEYMAP = {F2: "f2", F4: "f4", F5: "start", F6: "pause", F7: "stop", F8: "reset", F9: "bis", F11: "evt", F12: "hist"};
+const KEYMAP = {F2: "f2", F3: "sim", F4: "f4", F5: "start", F6: "pause", F7: "stop", F8: "reset", F9: "bis", F11: "evt", F12: "hist"};
 const CTRLMAP = {e: "ce", p: "cp", s: "syr", b: "bolus", m: "cpmax", w: "awake"};
 document.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && anyOpen()) {
@@ -1191,6 +1235,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 buildToolbar();
+$("simBtn").onclick = () => act("sim");
 $("lpClose").onclick = () => toggleLog(false);
 toggleLog((() => { try { return localStorage.getItem("as50.logOpen") === "1"; } catch (e) { return false; } })());
 window.addEventListener("resize", placeLog);

@@ -56,6 +56,13 @@ Copyright (c) 2026 Steven L. Shafer
 
 The communication protocol and alarm handling cite page numbers of the Programmer's Manual AS3AB3008, Operator's Manual 07-19-B3-430 and Service Manual AS3AB3001. The manuals themselves are Baxter Healthcare Corporation's copyright and are not covered by the MIT license, so they are not included in this repository. Only page numbers are cited.
 
+## 5. TIVA PK Simulator v3.4 (simulator layout and Rate Solver)
+
+- Repository: https://github.com/slrmwm/Anesthesia-PKPD-Common-drug (by the same author as this repository, Juseok Oh; its file header reads "Created with Perplexity Computer"). That repository has no license file; the author reuses the work here under MIT.
+- **Followed:** the layout of `tci/pkpd.html` (drug tabs, dosing modes, model A/B overlay, BIS panel, Rate Solver, Combined view) and the three Rate Solver problems in `tci/tci_pkpd.py` (rate for a time point, largest loading dose without overshoot, stepped rate schedule).
+- **Not taken:** that page's JavaScript engine, its BIS formulas (propofol Ce50 2.01, remimazolam Emax 56.7: not the source papers' values), Chart.js (CDN), and the "Created with Perplexity" inline-edit and screenshot scripts. Every simulator curve is calculated by `tci_pk.py`, `tci_engine.py` and `tci_pd.py`, and the page was drawn anew with no outside requests.
+- Sources of the added model values and how far each was checked: [`docs/pkpd-model-verification.md`](docs/pkpd-model-verification.md) (Korean).
+
 ## Trademarks and affiliation
 
 Baxter, Auto Syringe and AS50 are trademarks of their owners. This project is not affiliated with Baxter, the stanpumpR or FauxTCI authors, or the Asan Pump developers, and it has not received their endorsement.
