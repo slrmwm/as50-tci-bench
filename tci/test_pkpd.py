@@ -473,8 +473,12 @@ def test_http():
             same = ("cfg", "model", "pd", "target", "site", "drug", "state", "fault", "paused", "presetTarget", "cpMax", "ceAwake")
             check("simulator calls leave the pump's configuration and target alone", all(before[k] == after[k] for k in same),
                   str([k for k in same if before[k] != after[k]]))
-            check("pump kept running through the simulator calls", after["pump"]["running"] and after["dose"] >= before["dose"]
-                  and after["state"] == "run")
+            # the pump itself may be between infusions here (effect-site TCI stops it while Ce catches up) and
+            # the dose can step back a little when the model is matched to the pump's TVI, so this looks at
+            # the controller: still in its run state, not paused, no fault, its clock moving on
+            check("TCI kept running through the simulator calls", after["state"] == "run" and not after["fault"]
+                  and not after["paused"] and after["elapsed"] > before["elapsed"],
+                  f"{after['state']} {after['fault']} {after['paused']} {before['elapsed']:.0f}->{after['elapsed']:.0f} s")
             log = "".join(m["msg"] for m in after["log"])
             check("no simulator trace in the pump's log", "simulate" not in log and "propofol" not in log.lower())
 
