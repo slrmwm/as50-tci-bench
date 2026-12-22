@@ -7,7 +7,7 @@
 
 A controller that reproduces target-controlled infusion (TCI) with a Baxter Auto Syringe AS50 pump, driven from a Mac, Linux or Windows laptop over RS-232. The calculation is a Python port of the [stanpumpR](https://github.com/StevenLShafer/stanpumpR) TCI algorithm (Shafer & Gregg 1992). The status-screen layout and shortcut keys borrow from Asan Pump 2.1.5.
 
-Current version: **0.8.0** ([CHANGELOG](CHANGELOG.md)) · [한국어 README](README.md) · [Detailed guide (Korean)](tci/README_TCI.md)
+Current version: **0.9.0** ([CHANGELOG](CHANGELOG.md)) · [한국어 README](README.md) · [Detailed guide (Korean)](tci/README_TCI.md)
 
 ![Propofol Schnider effect-site TCI: target lowered from 3 to 2.5 mcg/mL, BIS records shown as vertical lines](docs/screenshots/01-main-one-pump.png)
 

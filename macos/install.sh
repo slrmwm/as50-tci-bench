@@ -27,7 +27,7 @@ set -euo pipefail
 # script before anything runs (a half-downloaded script does nothing). macOS /bin/bash is 3.2: no
 # associative arrays, and "${a[@]}" of an empty array is an error under set -u.
 main() {
-  VERSION=0.8.0
+  VERSION=0.9.0
   REPO=slrmwm/as50-tci-bench
   DEST=${AS50_HOME:-$HOME/as50_tci}
   APPS=$HOME/Applications

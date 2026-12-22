@@ -2,9 +2,9 @@
 
 버전 형식은 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다. 실기 검증을 마치지 않은 벤치 시험용이라 0.x로 둡니다. 버전 번호는 `tci/tci_as50.py`의 `__version__`에 있고, 터미널 첫 줄, 상태 화면 제목줄, 로그 첫 줄(`version`)에 찍힙니다.
 
-## [Unreleased] (0.9.0 예정)
+## [0.9.0] - 2026-12-22
 
-PK/PD 시뮬레이터(F3)와 예측 BIS를 넣은 판입니다. **펌프 제어 루프와 속도 계산은 바뀌지 않았습니다.** 예측 BIS와 시뮬레이터는 화면 표시·가상 곡선 전용이고 펌프에 보내는 속도에 쓰이지 않습니다. 아직 배포하지 않았습니다(`__version__`은 0.8.0 그대로, 설치기 버전 고정도 그대로).
+PK/PD 시뮬레이터(F3)와 예측 BIS를 넣은 판입니다. **펌프 제어 루프와 속도 계산은 바뀌지 않았습니다.** 예측 BIS와 시뮬레이터는 화면 표시·가상 곡선 전용이고 펌프에 보내는 속도에 쓰이지 않습니다.
 
 ### 추가
 - **PK/PD 시뮬레이터 (`tci/pkpd.html`, `tci/tci_pkpd.py`, F3):** 상태 화면에서 F3 또는 「F3 시뮬레이터」를 누르면 새 창으로 열립니다. 약물 탭(Propofol, Remifentanil, Remimazolam, Sufentanil), 모델 A/B 겹쳐 보기, 투여 방식(연속 주입, Bolus, Bolus + 주입, 속도 변경, TCI 목표), Cp·Ce·예측 BIS·주입 속도 그래프, Key values, 표로 보기, Rate Solver(정한 시점의 속도, 초과 없는 부하 용량, 구간별 속도표), Combined(약물별 작은 그래프). 표시 시간 15분–12시간.
@@ -21,6 +21,7 @@ PK/PD 시뮬레이터(F3)와 예측 BIS를 넣은 판입니다. **펌프 제어 
 - `tci/test_pkpd.py`: 243개 항목(논문식 계수, Zhou 값, PD 식, 닫힌 식과 Runge–Kutta 비교, 시뮬레이터·Rate Solver, 펌프와의 분리, 화면의 외부 주소 유무).
 
 ### 바뀜
+- **설치기 세 개가 모두 0.9.0을 받습니다.** `macos/install.sh`(0.8.0에서), `windows/install.ps1`(0.7.2에서), `linux/install.sh`(0.6.1에서)의 고정 버전을 0.9.0으로 올렸습니다. 설치기와 실행기 자체는 바뀌지 않았고, 다시 실행하면 업데이트됩니다(기록은 남음).
 - `remimazolam:eleveld`의 이름표가 「Remimazolam Eleveld 2025 (FFM 기준)」으로 바뀌었습니다. 계산 값은 그대로이고(stanpumpR 이식본, FauxTCI 픽스처와 일치) `--backend stanpumpr`는 계속 이 모델을 씁니다. `--model remimazolam:eleveld`로 시작하던 명령은 그대로 동작합니다.
 - 펌프별 CSV에 마지막 열 `bis_pred`가 추가됐습니다(PD Model을 끄면 빈칸). 기존 열의 순서는 그대로입니다.
 - 상태 화면 제목 줄에 「F3 시뮬레이터」 버튼, F2에 「PD Model」과 「Opioid 병용」, F12 기록 표에 「BIS 예측」 열.
@@ -31,10 +32,10 @@ PK/PD 시뮬레이터(F3)와 예측 BIS를 넣은 판입니다. **펌프 제어 
 - Eleveld 2018과 Zhou 2020은 원문 PDF를 열지 못해 논문 표를 옮긴 독립 자료들로 확인했습니다(`docs/pkpd-model-verification.md` 9절).
 
 ### 시험
-- `test_pkpd.py` ALL OK(243), `test_tci_engine.py` ALL OK, `test_idle_alarm.py` ALL IDLE CHECKS OK.
+- `test_pkpd.py` ALL OK(243), `test_tci_engine.py` ALL OK, `test_idle_alarm.py` ALL IDLE CHECKS OK. 앞의 둘은 Python 3.9.25, 3.13.18, 3.14.6에서 각각 통과(Linux).
 - 가상 펌프(`--sim`): propofol Eleveld + 예측 BIS 20분, 펌프 2대(remimazolam 논문식 + opioid 병용 + 예측 BIS, remifentanil Minto) 15분 정상 종료. `--backend stanpumpr`에 논문식 모델, `--model remimazolam:zhou`, 맞지 않는 `--pd`·`--opioids`는 시작 전에 거부.
 - 헤드리스 Chrome으로 상태 화면과 시뮬레이터의 모든 탭을 밝은·어두운 화면에서 확인: 콘솔 오류 없음, 외부 요청 없음.
-- 아직: 실제 펌프에서 예측 BIS를 켠 물 시험(펌프에 보내는 명령은 그대로라 통신에는 영향이 없을 것으로 봄), 실제 Mac·Windows·Linux 설치본.
+- 아직: 실제 펌프에서 예측 BIS를 켠 물 시험(펌프에 보내는 명령은 그대로라 통신에는 영향이 없을 것으로 봄). Windows·Linux 설치기는 고정 버전만 바뀌었고 이 판으로 실제 PC에서 설치해 보지는 않았습니다(`windows/`는 0.7.2, `linux/`는 0.6.1 이후 그대로).
 
 ## [0.8.0] - 2026-12-11
 
